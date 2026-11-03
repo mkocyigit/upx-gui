@@ -812,10 +812,10 @@ static void DlgAddFiles() {
     OPENFILENAMEW ofn = {0};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner   = g_hMain;
-    ofn.lpstrFilter = TR(L"Çalıştırılabilir dosyalar *.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com "
-                         L"EXE dosyaları *.exe DLL dosyaları *.dll Tüm dosyalar *.*  ",
-                         L"Executable files *.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com "
-                         L"EXE files *.exe DLL files *.dll All files *.*  ");
+    ofn.lpstrFilter = TR(L"Çalıştırılabilir dosyalar\0*.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com\0"
+                         L"EXE dosyaları\0*.exe\0DLL dosyaları\0*.dll\0Tüm dosyalar\0*.*\0\0",
+                         L"Executable files\0*.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com\0"
+                         L"EXE files\0*.exe\0DLL files\0*.dll\0All files\0*.*\0\0");
     ofn.lpstrFile   = buf.data();
     ofn.nMaxFile    = (DWORD) buf.size();
     ofn.lpstrTitle  = TR(L"Sıkıştırılacak dosyaları seçin", L"Select files to compress");
