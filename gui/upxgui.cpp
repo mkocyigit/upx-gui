@@ -37,20 +37,31 @@
 #include "resource.h"
 
 // ---------------------------------------------------------------- tema ----
-static const COLORREF C_BG       = RGB( 24,  25,  28);
-static const COLORREF C_PANEL    = RGB( 32,  34,  38);
-static const COLORREF C_CARD     = RGB( 40,  42,  47);
-static const COLORREF C_CARD_HOT = RGB( 52,  55,  61);
-static const COLORREF C_BORDER   = RGB( 58,  61,  68);
-static const COLORREF C_TEXT     = RGB(228, 230, 235);
-static const COLORREF C_DIM      = RGB(148, 152, 161);
-static const COLORREF C_ACCENT   = RGB( 66, 148, 235);
-static const COLORREF C_ACC_HOT  = RGB( 92, 170, 250);
-static const COLORREF C_OK       = RGB( 86, 190, 124);
-static const COLORREF C_ERR      = RGB(228,  90,  90);
-static const COLORREF C_WARN     = RGB(230, 176,  70);
-static const COLORREF C_ROW_ALT  = RGB( 29,  30,  34);
-static const COLORREF C_SEL      = RGB( 42,  68, 100);
+static COLORREF C_BG, C_PANEL, C_CARD, C_CARD_HOT, C_BORDER, C_TEXT, C_DIM,
+                C_ACCENT, C_ACC_HOT, C_OK, C_ERR, C_WARN, C_ROW_ALT, C_SEL,
+                C_BTN_TXT, C_PRIM_DIS, C_GHOST_DN, C_GHOST_HB, C_LOG_TXT;
+static bool g_light = false;
+
+static void SetPalette(bool light) {
+    g_light = light;
+    if (!light) {
+        C_BG = RGB(24, 25, 28);      C_PANEL = RGB(32, 34, 38);    C_CARD = RGB(40, 42, 47);
+        C_CARD_HOT = RGB(52, 55, 61); C_BORDER = RGB(58, 61, 68);  C_TEXT = RGB(228, 230, 235);
+        C_DIM = RGB(148, 152, 161);  C_ACCENT = RGB(66, 148, 235); C_ACC_HOT = RGB(92, 170, 250);
+        C_OK = RGB(86, 190, 124);    C_ERR = RGB(228, 90, 90);     C_WARN = RGB(230, 176, 70);
+        C_ROW_ALT = RGB(29, 30, 34); C_SEL = RGB(42, 68, 100);
+        C_BTN_TXT = RGB(205, 208, 215); C_PRIM_DIS = RGB(52, 60, 72);
+        C_GHOST_DN = RGB(60, 64, 71);   C_GHOST_HB = RGB(80, 86, 96); C_LOG_TXT = RGB(196, 200, 208);
+    } else {
+        C_BG = RGB(245, 246, 248);   C_PANEL = RGB(255, 255, 255); C_CARD = RGB(238, 240, 243);
+        C_CARD_HOT = RGB(225, 229, 235); C_BORDER = RGB(214, 218, 224); C_TEXT = RGB(28, 30, 34);
+        C_DIM = RGB(105, 110, 120);  C_ACCENT = RGB(30, 120, 215); C_ACC_HOT = RGB(50, 140, 235);
+        C_OK = RGB(30, 150, 80);     C_ERR = RGB(210, 60, 60);     C_WARN = RGB(190, 130, 20);
+        C_ROW_ALT = RGB(250, 251, 252); C_SEL = RGB(204, 226, 250);
+        C_BTN_TXT = RGB(50, 54, 60);    C_PRIM_DIS = RGB(170, 190, 215);
+        C_GHOST_DN = RGB(210, 215, 222); C_GHOST_HB = RGB(180, 186, 196); C_LOG_TXT = RGB(50, 54, 60);
+    }
+}
 
 static HBRUSH g_brBg, g_brPanel, g_brCard;
 static HFONT  g_fUi, g_fBold, g_fTitle, g_fSmall, g_fMono;
@@ -61,7 +72,7 @@ static inline int S(int v) { return MulDiv(v, g_dpi, 96); }
 enum {
     ID_BTN_ADDFILE = 1001, ID_BTN_ADDDIR, ID_BTN_DEL, ID_BTN_CLEAR,
     ID_BTN_PACK, ID_BTN_UNPACK, ID_BTN_TEST, ID_BTN_INFO, ID_BTN_CANCEL,
-    ID_BTN_OUTDIR, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
+    ID_BTN_OUTDIR, ID_BTN_THEME, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
     ID_CHK_BEST = 1100, ID_CHK_LZMA, ID_CHK_BRUTE, ID_CHK_FORCE,
     ID_CHK_BACKUP, ID_CHK_OUT, ID_CHK_OVERLAY
 };
@@ -278,7 +289,7 @@ static void DrawBtn(LPDRAWITEMSTRUCT d) {
             SelectObject(d->hDC, op); DeleteObject(p);
         }
         RECT tr = {cb.right + S(9), r.top, r.right, r.bottom};
-        SetTextColor(d->hDC, b.enabled ? (b.hot ? C_TEXT : RGB(205, 208, 215)) : C_DIM);
+        SetTextColor(d->hDC, b.enabled ? (b.hot ? C_TEXT : C_BTN_TXT) : C_DIM);
         HGDIOBJ of = SelectObject(d->hDC, g_fUi);
         DrawTextW(d->hDC, txt, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(d->hDC, of);
@@ -287,7 +298,7 @@ static void DrawBtn(LPDRAWITEMSTRUCT d) {
 
     COLORREF fill, bord, fg;
     if (b.kind == BK_PRIMARY) {
-        fill = !b.enabled ? RGB(52, 60, 72) : b.down ? RGB(46, 122, 205) : b.hot ? C_ACC_HOT : C_ACCENT;
+        fill = !b.enabled ? C_PRIM_DIS : b.down ? RGB(46, 122, 205) : b.hot ? C_ACC_HOT : C_ACCENT;
         bord = fill;
         fg   = b.enabled ? RGB(255, 255, 255) : C_DIM;
     } else if (b.kind == BK_DANGER) {
@@ -295,8 +306,8 @@ static void DrawBtn(LPDRAWITEMSTRUCT d) {
         bord = fill;
         fg   = b.enabled ? RGB(255, 255, 255) : C_DIM;
     } else {
-        fill = !b.enabled ? C_PANEL : b.down ? RGB(60, 64, 71) : b.hot ? C_CARD_HOT : C_CARD;
-        bord = (b.hot && b.enabled) ? RGB(80, 86, 96) : C_BORDER;
+        fill = !b.enabled ? C_PANEL : b.down ? C_GHOST_DN : b.hot ? C_CARD_HOT : C_CARD;
+        bord = (b.hot && b.enabled) ? C_GHOST_HB : C_BORDER;
         fg   = b.enabled ? C_TEXT : C_DIM;
     }
     DrawRoundRectFilled(d->hDC, r, S(7), fill, bord);
@@ -858,6 +869,53 @@ static bool DlgPickFolder(std::wstring &result, const wchar_t *title) {
     return ok;
 }
 
+static HWND g_btnTheme;
+static void InitDarkMode();
+static void DarkTitleBar(HWND h);
+
+static bool LoadThemeSetting() {
+    DWORD v = 0, sz = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\UpxPacker", L"LightTheme",
+                     RRF_RT_REG_DWORD, NULL, &v, &sz) == ERROR_SUCCESS) return v != 0;
+    return false;
+}
+
+static void SaveThemeSetting(bool light) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\UpxPacker", 0, NULL, 0,
+                        KEY_SET_VALUE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        DWORD v = light ? 1 : 0;
+        RegSetValueExW(k, L"LightTheme", 0, REG_DWORD, (const BYTE *) &v, sizeof(v));
+        RegCloseKey(k);
+    }
+}
+
+static void MakeBrushes() {
+    if (g_brBg) { DeleteObject(g_brBg); DeleteObject(g_brPanel); DeleteObject(g_brCard); }
+    g_brBg    = CreateSolidBrush(C_BG);
+    g_brPanel = CreateSolidBrush(C_PANEL);
+    g_brCard  = CreateSolidBrush(C_CARD);
+}
+
+static void ToggleTheme(HWND hwnd) {
+    SetPalette(!g_light);
+    SaveThemeSetting(g_light);
+    MakeBrushes();
+    SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, (LONG_PTR) g_brBg);
+    if (g_hSeg)  SetClassLongPtrW(g_hSeg,  GCLP_HBRBACKGROUND, (LONG_PTR) g_brPanel);
+    if (g_hProg) SetClassLongPtrW(g_hProg, GCLP_HBRBACKGROUND, (LONG_PTR) g_brBg);
+    InitDarkMode();
+    DarkTitleBar(hwnd);
+    ListView_SetBkColor(g_hList, C_BG);
+    ListView_SetTextBkColor(g_hList, C_BG);
+    ListView_SetTextColor(g_hList, C_TEXT);
+    SetWindowTheme(g_hList, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
+    SetWindowTheme(g_hLog,  g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
+    SetWindowTextW(g_btnTheme, g_light ? L"Koyu tema" : L"Beyaz tema");
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+}
+
 // =========================================================================
 //  Yerlesim
 // =========================================================================
@@ -887,6 +945,7 @@ static void LayoutAll(HWND hwnd) {
     MoveW(g_btnAddDir,  bx, by, w2, bh); bx += w2 + S(8);
     MoveW(g_btnDel,     bx, by, w3, bh); bx += w3 + S(8);
     MoveW(g_btnClear,   bx, by, w4, bh);
+    MoveW(g_btnTheme, cw - M - S(110), (S(HDR_H) - S(32)) / 2 + S(2), S(110), S(32));
 
     // liste
     int lx = M, ly = g_contentTop + S(4);
@@ -1196,14 +1255,17 @@ static void InitDarkMode() {
     if (!ux) return;
     typedef int(WINAPI * SetPreferredAppMode_t)(int);
     SetPreferredAppMode_t f = (SetPreferredAppMode_t) GetProcAddress(ux, MAKEINTRESOURCEA(135));
-    if (f) f(2);   // ForceDark
+    if (f) f(g_light ? 3 : 2);   // ForceLight / ForceDark
+    typedef void(WINAPI * Refresh_t)(void);
+    Refresh_t r = (Refresh_t) GetProcAddress(ux, MAKEINTRESOURCEA(104));
+    if (r) r();
     typedef void(WINAPI * FlushMenuThemes_t)(void);
     FlushMenuThemes_t g = (FlushMenuThemes_t) GetProcAddress(ux, MAKEINTRESOURCEA(136));
     if (g) g();
 }
 
 static void DarkTitleBar(HWND h) {
-    BOOL dark = TRUE;
+    BOOL dark = g_light ? FALSE : TRUE;
     DwmSetWindowAttribute(h, 20, &dark, sizeof(dark));   // DWMWA_USE_IMMERSIVE_DARK_MODE
 }
 
@@ -1254,7 +1316,7 @@ static void CreateUi(HWND hwnd) {
     ListView_SetTextColor(g_hList, C_TEXT);
     SendMessageW(g_hList, WM_SETFONT, (WPARAM) g_fUi, TRUE);
     SetWindowSubclass(g_hList, ListSub, 1, 0);
-    SetWindowTheme(g_hList, L"DarkMode_Explorer", NULL);
+    SetWindowTheme(g_hList, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
     SetWindowSubclass(ListView_GetHeader(g_hList), HdrSub, 1, 0);
     AddCol(0, L"DOSYA",  230);
     AddCol(1, L"KONUM",  210);
@@ -1271,7 +1333,7 @@ static void CreateUi(HWND hwnd) {
         ES_AUTOVSCROLL | ES_NOHIDESEL,
         0, 0, 10, 10, hwnd, (HMENU) ID_LOG, hi, NULL);
     SendMessageW(g_hLog, WM_SETFONT, (WPARAM) g_fMono, TRUE);
-    SetWindowTheme(g_hLog, L"DarkMode_Explorer", NULL);
+    SetWindowTheme(g_hLog, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
 
     g_hSeg = CreateWindowExW(0, L"UpxSeg", L"", WS_CHILD | WS_VISIBLE,
                              0, 0, 10, 10, hwnd, (HMENU) ID_SEG, hi, NULL);
@@ -1292,6 +1354,7 @@ static void CreateUi(HWND hwnd) {
     for (int i = 0; i < 6; i++)
         g_chk[i] = MakeButton(hwnd, ID_CHK_BEST + i, chkText[i], BK_CHECK);
 
+    g_btnTheme = MakeButton(hwnd, ID_BTN_THEME, g_light ? L"Koyu tema" : L"Beyaz tema", BK_GHOST);
     g_btnOutDir = MakeButton(hwnd, ID_BTN_OUTDIR, L"Klasör seç...", BK_GHOST);
     EnableWindow(g_btnOutDir, FALSE);
 
@@ -1367,7 +1430,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {
         HDC dc = (HDC) wp;
         SetBkColor(dc, C_BG);
-        SetTextColor(dc, RGB(196, 200, 208));
+        SetTextColor(dc, C_LOG_TXT);
         return (LRESULT) g_brBg;
     }
 
@@ -1422,6 +1485,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_BTN_TEST:    StartJob(JOB_TEST);   break;
         case ID_BTN_INFO:    StartJob(JOB_INFO);   break;
         case ID_BTN_CANCEL:  CancelJob();     break;
+        case ID_BTN_THEME:   ToggleTheme(hwnd); break;
         case ID_BTN_OUTDIR: {
             std::wstring d;
             if (DlgPickFolder(d, L"Çıktı klasörünü seçin")) {
@@ -1551,6 +1615,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
     INITCOMMONCONTROLSEX ic = {sizeof(ic), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES |
                                            ICC_BAR_CLASSES | ICC_PROGRESS_CLASS};
     InitCommonControlsEx(&ic);
+    SetPalette(LoadThemeSetting());
     InitDarkMode();
 
     HDC sdc = GetDC(NULL);
@@ -1558,9 +1623,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
     ReleaseDC(NULL, sdc);
     MakeFonts();
 
-    g_brBg    = CreateSolidBrush(C_BG);
-    g_brPanel = CreateSolidBrush(C_PANEL);
-    g_brCard  = CreateSolidBrush(C_CARD);
+    MakeBrushes();
 
     WNDCLASSEXW wc = {sizeof(wc)};
     wc.lpfnWndProc   = WndProc;
@@ -1588,9 +1651,15 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
     wc3.lpszClassName = L"UpxProg";
     RegisterClassExW(&wc3);
 
+    // pencereyi birincil ekranin calisma alaninda ortala
+    RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
+    int ww = (std::min)(S(1060), (int) (wa.right - wa.left));
+    int wh = (std::min)(S(720),  (int) (wa.bottom - wa.top));
+    int wx = wa.left + ((wa.right - wa.left) - ww) / 2;
+    int wy = wa.top  + ((wa.bottom - wa.top) - wh) / 2;
     HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, L"UpxGuiMain", L"UPX Packer",
                                 WS_OVERLAPPEDWINDOW,
-                                CW_USEDEFAULT, CW_USEDEFAULT, S(1060), S(720),
+                                wx, wy, ww, wh,
                                 NULL, NULL, hi, NULL);
     if (!hwnd) return 1;
     ShowWindow(hwnd, nShow);
