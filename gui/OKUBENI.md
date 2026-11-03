@@ -17,6 +17,7 @@ altına açılır.
 - **Bilgi:** `upx -l` — dosya bilgisini günlüğe yazar.
 - **İptal:** çalışan işlemi durdurur.
 - Listede `Delete` seçilenleri siler, çift tıklama dosyayı Gezgin'de gösterir.
+- **English / Türkçe:** arayüz dili sistem diline göre seçilir, sağ üstteki düğmeyle değiştirilir.
 - **Beyaz tema / Koyu tema:** sağ üstteki düğme temayı değiştirir; seçim hatırlanır
   (`HKCUSoftwarePXPACKER`). PENCERE EKRANıN ORTASıNDA AçıLıR.
 

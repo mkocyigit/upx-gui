@@ -12,7 +12,7 @@ Türkçe açıklama ve kullanım: [gui/OKUBENI.md](gui/OKUBENI.md)
 ## Features
 - Drag & drop files/folders, batch compress / decompress (`-d`) / test (`-t`) / info (`-l`)
 - Compression level 1–9, `--best`, `--lzma`, `--ultra-brute`, `--force`, backup (`-k`), output folder (`-o`)
-- Dark / light theme toggle (remembered), window opens centered, owner-drawn UI, PerMonitorV2 DPI aware, cancellable background jobs
+- English / Turkish UI (auto-detected, switchable), dark / light theme toggle (remembered), window opens centered, owner-drawn UI, PerMonitorV2 DPI aware, cancellable background jobs
 
 ## Build (Visual Studio 2022+)
 ```bat

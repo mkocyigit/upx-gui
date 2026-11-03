@@ -41,6 +41,8 @@ static COLORREF C_BG, C_PANEL, C_CARD, C_CARD_HOT, C_BORDER, C_TEXT, C_DIM,
                 C_ACCENT, C_ACC_HOT, C_OK, C_ERR, C_WARN, C_ROW_ALT, C_SEL,
                 C_BTN_TXT, C_PRIM_DIS, C_GHOST_DN, C_GHOST_HB, C_LOG_TXT;
 static bool g_light = false;
+static bool g_en = false;   // arayuz dili: false=Turkce, true=English
+#define TR(tr, en) (g_en ? (en) : (tr))
 
 static void SetPalette(bool light) {
     g_light = light;
@@ -72,7 +74,7 @@ static inline int S(int v) { return MulDiv(v, g_dpi, 96); }
 enum {
     ID_BTN_ADDFILE = 1001, ID_BTN_ADDDIR, ID_BTN_DEL, ID_BTN_CLEAR,
     ID_BTN_PACK, ID_BTN_UNPACK, ID_BTN_TEST, ID_BTN_INFO, ID_BTN_CANCEL,
-    ID_BTN_OUTDIR, ID_BTN_THEME, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
+    ID_BTN_OUTDIR, ID_BTN_THEME, ID_BTN_LANG, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
     ID_CHK_BEST = 1100, ID_CHK_LZMA, ID_CHK_BRUTE, ID_CHK_FORCE,
     ID_CHK_BACKUP, ID_CHK_OUT, ID_CHK_OVERLAY
 };
@@ -478,7 +480,7 @@ static DWORD RunUpx(const std::wstring &args, std::wstring &out) {
     if (!CreateProcessW(NULL, cl.data(), NULL, NULL, TRUE,
                         CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
         CloseHandle(rd); CloseHandle(wr);
-        out = L"upx.exe başlatılamadı.";
+        out = TR(L"upx.exe başlatılamadı.", L"Could not start upx.exe.");
         return (DWORD) -1;
     }
     CloseHandle(wr);
@@ -546,7 +548,7 @@ struct Job { int mode; Options opt; };
 static HWND g_chk[8];
 static HWND g_btnAddFile, g_btnAddDir, g_btnDel, g_btnClear;
 static HWND g_btnPack, g_btnUnpack, g_btnTest, g_btnInfo, g_btnCancel, g_btnOutDir;
-static std::wstring g_status = L"Hazir";
+static std::wstring g_status;
 
 static std::wstring BuildArgs(int mode, const Options &o, const FileItem &it,
                               std::wstring &outPath) {
@@ -585,19 +587,19 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
     ULONGLONG sumIn = 0, sumOut = 0;
     int okc = 0, errc = 0;
 
-    const wchar_t *modeName[] = {L"Sıkıştırma", L"Açma", L"Test", L"Bilgi"};
-    LogLine(Fmt(L"== %s başladı (%zu dosya) ==", modeName[job->mode], n));
+    const wchar_t *modeName[] = {TR(L"Sıkıştırma", L"Compression"), TR(L"Açma", L"Decompression"), L"Test", TR(L"Bilgi", L"Info")};
+    LogLine(Fmt(TR(L"== %s başladı (%zu dosya) ==", L"== %s started (%zu files) =="), modeName[job->mode], n));
 
     for (size_t i = 0; i < n; i++) {
         if (InterlockedCompareExchange(&g_cancel, 0, 0)) {
-            LogLine(L"!! Kullanıcı tarafından iptal edildi.");
+            LogLine(TR(L"!! Kullanıcı tarafından iptal edildi.", L"!! Cancelled by user."));
             break;
         }
         FileItem it;
         EnterCriticalSection(&g_cs);
         it = g_items[i];
         g_items[i].status = ST_WORK;
-        g_items[i].note = L"işleniyor...";
+        g_items[i].note = TR(L"işleniyor...", L"processing...");
         LeaveCriticalSection(&g_cs);
         PostMessageW(g_hMain, APPM_ITEM, (WPARAM) i, 0);
 
@@ -622,14 +624,14 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
                 std::wstring t = Trim(ls[k]);
                 if (!t.empty()) LogLine(L"  " + t);
             }
-            note = (code == 0) ? L"bilgi alındı" : LastMeaningfulLine(out);
+            note = (code == 0) ? TR(L"bilgi alındı", L"info retrieved") : LastMeaningfulLine(out);
             st   = (code == 0) ? ST_OK : ST_WARN;
             if (code == 0) okc++; else errc++;
         } else if (job->mode == JOB_TEST) {
             st   = (code == 0) ? ST_OK : ST_ERR;
             if (code == 0) okc++; else errc++;
-            note = (code == 0) ? L"test başarılı" : LastMeaningfulLine(out);
-            LogLine((code == 0 ? L"[OK]  " : L"[HATA] ") + it.name + L"  " + note);
+            note = (code == 0) ? TR(L"test başarılı", L"test passed") : LastMeaningfulLine(out);
+            LogLine((code == 0 ? L"[OK]  " : TR(L"[HATA] ", L"[ERROR] ")) + it.name + L"  " + note);
         } else {
             after = FileSizeOf(outPath);
             if (code == 0 && after > 0) {
@@ -638,23 +640,23 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
                 sumIn  += before;
                 sumOut += after;
                 double pct = before ? (100.0 * after / before) : 0.0;
-                note = Fmt(L"%%%.1f  (%s kazanç)", pct, HumanSize(before > after ? before - after : 0).c_str());
-                LogLine(Fmt(L"[TAMAM] %s  %s -> %s  (%%%.1f)", it.name.c_str(),
+                note = Fmt(TR(L"%%%.1f  (%s kazanç)", L"%%%.1f  (%s saved)"), pct, HumanSize(before > after ? before - after : 0).c_str());
+                LogLine(Fmt(TR(L"[TAMAM] %s  %s -> %s  (%%%.1f)", L"[DONE] %s  %s -> %s  (%%%.1f)"), it.name.c_str(),
                             HumanSize(before).c_str(), HumanSize(after).c_str(), pct));
             } else {
                 std::wstring msg = LastMeaningfulLine(out);
                 if (msg.find(L"AlreadyPacked") != std::wstring::npos ||
                     msg.find(L"already packed") != std::wstring::npos) {
-                    st = ST_SKIP; note = L"zaten sıkıştırılmış";
+                    st = ST_SKIP; note = TR(L"zaten sıkıştırılmış", L"already packed");
                 } else if (msg.find(L"NotPacked") != std::wstring::npos ||
                            msg.find(L"not packed") != std::wstring::npos) {
-                    st = ST_SKIP; note = L"UPX ile sıkıştırılmamış";
+                    st = ST_SKIP; note = TR(L"UPX ile sıkıştırılmamış", L"not packed with UPX");
                 } else {
                     st = ST_ERR;
                     errc++;
-                    note = msg.empty() ? Fmt(L"hata (kod %lu)", (unsigned long) code) : msg;
+                    note = msg.empty() ? Fmt(TR(L"hata (kod %lu)", L"error (code %lu)"), (unsigned long) code) : msg;
                 }
-                LogLine((st == ST_SKIP ? L"[ATLA] " : L"[HATA] ") + it.name + L"  " + note);
+                LogLine((st == ST_SKIP ? TR(L"[ATLA] ", L"[SKIP] ") : TR(L"[HATA] ", L"[ERROR] ")) + it.name + L"  " + note);
             }
         }
 
@@ -672,11 +674,11 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
 
     if (job->mode == JOB_PACK && sumIn > 0) {
         double pct = 100.0 * sumOut / sumIn;
-        LogLine(Fmt(L"== Bitti: %d başarılı, %d hata | %s -> %s  (toplam %%%.1f, %s kazanç) ==",
+        LogLine(Fmt(TR(L"== Bitti: %d başarılı, %d hata | %s -> %s  (toplam %%%.1f, %s kazanç) ==", L"== Done: %d succeeded, %d failed | %s -> %s  (total %%%.1f, %s saved) =="),
                     okc, errc, HumanSize(sumIn).c_str(), HumanSize(sumOut).c_str(),
                     pct, HumanSize(sumIn - sumOut).c_str()));
     } else {
-        LogLine(Fmt(L"== Bitti: %d başarılı, %d hata ==", okc, errc));
+        LogLine(Fmt(TR(L"== Bitti: %d başarılı, %d hata ==", L"== Done: %d succeeded, %d failed =="), okc, errc));
     }
     delete job;
     PostMessageW(g_hMain, APPM_DONE, 0, 0);
@@ -700,7 +702,7 @@ static void ListRefreshRow(int i) {
     ListView_SetItemText(g_hList, i, 3, (LPWSTR) s2.c_str());
     std::wstring s3 = (it.outs && it.orig) ? Fmt(L"%%%.1f", 100.0 * it.outs / it.orig) : L"-";
     ListView_SetItemText(g_hList, i, 4, (LPWSTR) s3.c_str());
-    const wchar_t *stx[] = {L"Bekliyor", L"İşleniyor...", L"Tamam", L"Hata", L"Uyarı", L"Atlandı"};
+    const wchar_t *stx[] = {TR(L"Bekliyor", L"Waiting"), TR(L"İşleniyor...", L"Processing..."), TR(L"Tamam", L"Done"), TR(L"Hata", L"Error"), TR(L"Uyarı", L"Warning"), TR(L"Atlandı", L"Skipped")};
     std::wstring s4 = std::wstring(stx[it.status]);
     if (!it.note.empty() && it.status != ST_WAIT) s4 = it.note;
     ListView_SetItemText(g_hList, i, 5, (LPWSTR) s4.c_str());
@@ -717,13 +719,13 @@ static void UpdateStatusBar() {
     }
     LeaveCriticalSection(&g_cs);
 
-    if (n == 0) g_status = L"Dosya ekleyin ya da pencereye sürükleyip bırakın";
+    if (n == 0) g_status = TR(L"Dosya ekleyin ya da pencereye sürükleyip bırakın", L"Add files or drag and drop them onto the window");
     else if (out > 0 && done > 0)
-        g_status = Fmt(L"%zu dosya  •  toplam %s  •  %d işlendi -> %s  (%%%.1f)",
+        g_status = Fmt(TR(L"%zu dosya  •  toplam %s  •  %d işlendi -> %s  (%%%.1f)", L"%zu file(s)  •  total %s  •  %d processed -> %s  (%%%.1f)"),
                        n, HumanSize(tot).c_str(), done, HumanSize(out).c_str(),
                        tot ? 100.0 * out / tot : 0.0);
     else
-        g_status = Fmt(L"%zu dosya  •  toplam %s", n, HumanSize(tot).c_str());
+        g_status = Fmt(TR(L"%zu dosya  •  toplam %s", L"%zu file(s)  •  total %s"), n, HumanSize(tot).c_str());
     InvalidateRect(g_hMain, NULL, FALSE);
 }
 
@@ -810,11 +812,13 @@ static void DlgAddFiles() {
     OPENFILENAMEW ofn = {0};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner   = g_hMain;
-    ofn.lpstrFilter = L"Çalıştırılabilir dosyalar\0*.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com\0"
-                      L"EXE dosyaları\0*.exe\0DLL dosyaları\0*.dll\0Tüm dosyalar\0*.*\0\0";
+    ofn.lpstrFilter = TR(L"Çalıştırılabilir dosyalar *.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com "
+                         L"EXE dosyaları *.exe DLL dosyaları *.dll Tüm dosyalar *.*  ",
+                         L"Executable files *.exe;*.dll;*.ocx;*.scr;*.cpl;*.sys;*.efi;*.com "
+                         L"EXE files *.exe DLL files *.dll All files *.*  ");
     ofn.lpstrFile   = buf.data();
     ofn.nMaxFile    = (DWORD) buf.size();
-    ofn.lpstrTitle  = L"Sıkıştırılacak dosyaları seçin";
+    ofn.lpstrTitle  = TR(L"Sıkıştırılacak dosyaları seçin", L"Select files to compress");
     ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST |
                 OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn)) return;
@@ -831,7 +835,7 @@ static void DlgAddFiles() {
             pos += nm.size() + 1;
         }
     }
-    LogLine(Fmt(L"%d dosya eklendi.", cnt));
+    LogLine(Fmt(TR(L"%d dosya eklendi.", L"%d file(s) added."), cnt));
     UpdateStatusBar();
 }
 
@@ -840,14 +844,14 @@ static void DlgAddFolder() {
     wchar_t disp[MAX_PATH] = L"";
     bi.hwndOwner = g_hMain;
     bi.pszDisplayName = disp;
-    bi.lpszTitle = L"Klasör seçin (alt klasörler dahil taranır)";
+    bi.lpszTitle = TR(L"Klasör seçin (alt klasörler dahil taranır)", L"Select a folder (subfolders included)");
     bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_USENEWUI;
     LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
     if (!pidl) return;
     wchar_t path[MAX_PATH];
     if (SHGetPathFromIDListW(pidl, path)) {
         int c = AddFolder(path, true);
-        LogLine(Fmt(L"Klasörden %d dosya eklendi: %s", c, path));
+        LogLine(Fmt(TR(L"Klasörden %d dosya eklendi: %s", L"%d file(s) added from folder: %s"), c, path));
         UpdateStatusBar();
     }
     CoTaskMemFree(pidl);
@@ -890,6 +894,25 @@ static void SaveThemeSetting(bool light) {
     }
 }
 
+static HWND g_btnLang;
+
+static bool LoadLangSetting() {
+    DWORD v = 0, sz = sizeof(v);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\UpxPacker", L"English",
+                     RRF_RT_REG_DWORD, NULL, &v, &sz) == ERROR_SUCCESS) return v != 0;
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) != LANG_TURKISH;
+}
+
+static void SaveLangSetting(bool en) {
+    HKEY k;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\UpxPacker", 0, NULL, 0,
+                        KEY_SET_VALUE, NULL, &k, NULL) == ERROR_SUCCESS) {
+        DWORD v = en ? 1 : 0;
+        RegSetValueExW(k, L"English", 0, REG_DWORD, (const BYTE *) &v, sizeof(v));
+        RegCloseKey(k);
+    }
+}
+
 static void MakeBrushes() {
     if (g_brBg) { DeleteObject(g_brBg); DeleteObject(g_brPanel); DeleteObject(g_brCard); }
     g_brBg    = CreateSolidBrush(C_BG);
@@ -911,7 +934,7 @@ static void ToggleTheme(HWND hwnd) {
     ListView_SetTextColor(g_hList, C_TEXT);
     SetWindowTheme(g_hList, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
     SetWindowTheme(g_hLog,  g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
-    SetWindowTextW(g_btnTheme, g_light ? L"Koyu tema" : L"Beyaz tema");
+    SetWindowTextW(g_btnTheme, g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"));
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
 }
@@ -946,6 +969,7 @@ static void LayoutAll(HWND hwnd) {
     MoveW(g_btnDel,     bx, by, w3, bh); bx += w3 + S(8);
     MoveW(g_btnClear,   bx, by, w4, bh);
     MoveW(g_btnTheme, cw - M - S(110), (S(HDR_H) - S(32)) / 2 + S(2), S(110), S(32));
+    MoveW(g_btnLang,  cw - M - S(110) - S(8) - S(90), (S(HDR_H) - S(32)) / 2 + S(2), S(90), S(32));
 
     // liste
     int lx = M, ly = g_contentTop + S(4);
@@ -1040,18 +1064,18 @@ static void PaintMain(HWND hwnd, HDC hdc) {
     SelectObject(hdc, g_fSmall);
     SetTextColor(hdc, C_DIM);
     RECT tr2 = {S(57), S(32), cw, S(50)};
-    std::wstring sub = L"Çoklu dosya sıkıştırıcı" + (g_upxVer.empty() ? L"" : (L"  \x2022  " + g_upxVer));
+    std::wstring sub = TR(L"Çoklu dosya sıkıştırıcı", L"Multi-file packer") + (g_upxVer.empty() ? L"" : (L"  \x2022  " + g_upxVer));
     DrawTextW(hdc, sub.c_str(), -1, &tr2, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // panel basliklari
     SetTextColor(hdc, C_DIM);
     SelectObject(hdc, g_fSmall);
     RECT h1 = {g_panelX + S(16), S(HDR_H) + S(18), cw - S(16), S(HDR_H) + S(40)};
-    DrawTextW(hdc, L"SIKIŞTIRMA SEVİYESİ", -1, &h1, DT_LEFT | DT_TOP | DT_SINGLELINE);
+    DrawTextW(hdc, TR(L"SIKIŞTIRMA SEVİYESİ", L"COMPRESSION LEVEL"), -1, &h1, DT_LEFT | DT_TOP | DT_SINGLELINE);
 
     // gunluk basligi
     RECT h2 = {S(14), g_logTop + S(26) - S(20), g_panelX - S(12), g_logTop + S(26) - S(2)};
-    DrawTextW(hdc, L"GÜNLÜK", -1, &h2, DT_LEFT | DT_TOP | DT_SINGLELINE);
+    DrawTextW(hdc, TR(L"GÜNLÜK", L"LOG"), -1, &h2, DT_LEFT | DT_TOP | DT_SINGLELINE);
 
     // durum cubugu
     SetTextColor(hdc, C_DIM);
@@ -1193,12 +1217,12 @@ static void StartJob(int mode) {
     size_t n = g_items.size();
     LeaveCriticalSection(&g_cs);
     if (n == 0) {
-        MessageBoxW(g_hMain, L"Önce listeye dosya ekleyin.\n\nDosyaları pencereye sürükleyip bırakabilirsiniz.",
+        MessageBoxW(g_hMain, TR(L"Önce listeye dosya ekleyin.\n\nDosyaları pencereye sürükleyip bırakabilirsiniz.", L"Add files to the list first.\n\nYou can drag and drop files onto the window."),
                     L"UPX Packer", MB_ICONINFORMATION);
         return;
     }
     if (g_upxPath.empty()) {
-        MessageBoxW(g_hMain, L"upx.exe bulunamadı.", L"UPX Packer", MB_ICONERROR);
+        MessageBoxW(g_hMain, TR(L"upx.exe bulunamadı.", L"upx.exe not found."), L"UPX Packer", MB_ICONERROR);
         return;
     }
 
@@ -1212,7 +1236,7 @@ static void StartJob(int mode) {
     o.useOutDir = IsChecked(g_chk[5]);
     o.outDir = g_opt.outDir;
     if (o.useOutDir && o.outDir.empty()) {
-        MessageBoxW(g_hMain, L"Çıktı klasörü seçilmedi.", L"UPX Packer", MB_ICONWARNING);
+        MessageBoxW(g_hMain, TR(L"Çıktı klasörü seçilmedi.", L"No output folder selected."), L"UPX Packer", MB_ICONWARNING);
         return;
     }
     g_opt = o;
@@ -1303,6 +1327,48 @@ static void AddCol(int i, const wchar_t *t, int w, int fmt = LVCFMT_LEFT) {
     ListView_InsertColumn(g_hList, i, &c);
 }
 
+static void SetColText(int i, const wchar_t *t) {
+    LVCOLUMNW c = {0};
+    c.mask = LVCF_TEXT;
+    c.pszText = (LPWSTR) t;
+    ListView_SetColumn(g_hList, i, &c);
+}
+
+static void ApplyLanguage(HWND hwnd) {
+    SetWindowTextW(g_btnAddFile, TR(L"Dosya Ekle", L"Add Files"));
+    SetWindowTextW(g_btnAddDir,  TR(L"Klasör Ekle", L"Add Folder"));
+    SetWindowTextW(g_btnDel,     TR(L"Kaldır", L"Remove"));
+    SetWindowTextW(g_btnClear,   TR(L"Temizle", L"Clear"));
+    const wchar_t *chk[6][2] = {
+        {L"En iyi sıkıştırma (--best)", L"Best compression (--best)"},
+        {L"LZMA algoritması (--lzma)",  L"LZMA algorithm (--lzma)"},
+        {L"Ultra brute (çok yavaş)",    L"Ultra brute (very slow)"},
+        {L"Zorla sıkıştır (--force)",   L"Force compression (--force)"},
+        {L"Yedek oluştur (.bak)",       L"Create backup (.bak)"},
+        {L"Çıktı klasörüne yaz",        L"Write to output folder"}};
+    for (int i = 0; i < 6; i++) SetWindowTextW(g_chk[i], chk[i][g_en ? 1 : 0]);
+    SetWindowTextW(g_btnOutDir, TR(L"Klasör seç...", L"Choose folder..."));
+    SetWindowTextW(g_btnPack,   TR(L"SIKIŞTIR", L"COMPRESS"));
+    SetWindowTextW(g_btnUnpack, TR(L"Aç", L"Unpack"));
+    SetWindowTextW(g_btnInfo,   TR(L"Bilgi", L"Info"));
+    SetWindowTextW(g_btnCancel, TR(L"İptal", L"Cancel"));
+    SetWindowTextW(g_btnTheme,  g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"));
+    SetWindowTextW(g_btnLang,   g_en ? L"Türkçe" : L"English");
+    const wchar_t *cols[6][2] = {{L"DOSYA", L"FILE"}, {L"KONUM", L"LOCATION"}, {L"BOYUT", L"SIZE"},
+                                 {L"YENİ", L"NEW"}, {L"ORAN", L"RATIO"}, {L"DURUM", L"STATUS"}};
+    for (int i = 0; i < 6; i++) SetColText(i, cols[i][g_en ? 1 : 0]);
+    int n = ListView_GetItemCount(g_hList);
+    for (int i = 0; i < n; i++) ListRefreshRow(i);
+    UpdateStatusBar();
+    RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN);
+}
+
+static void ToggleLanguage(HWND hwnd) {
+    g_en = !g_en;
+    SaveLangSetting(g_en);
+    ApplyLanguage(hwnd);
+}
+
 static void CreateUi(HWND hwnd) {
     HINSTANCE hi = GetModuleHandleW(NULL);
 
@@ -1318,12 +1384,12 @@ static void CreateUi(HWND hwnd) {
     SetWindowSubclass(g_hList, ListSub, 1, 0);
     SetWindowTheme(g_hList, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
     SetWindowSubclass(ListView_GetHeader(g_hList), HdrSub, 1, 0);
-    AddCol(0, L"DOSYA",  230);
-    AddCol(1, L"KONUM",  210);
-    AddCol(2, L"BOYUT",   85, LVCFMT_RIGHT);
-    AddCol(3, L"YENİ",    85, LVCFMT_RIGHT);
-    AddCol(4, L"ORAN",    70, LVCFMT_RIGHT);
-    AddCol(5, L"DURUM",  190);
+    AddCol(0, TR(L"DOSYA", L"FILE"),  230);
+    AddCol(1, TR(L"KONUM", L"LOCATION"),  210);
+    AddCol(2, TR(L"BOYUT", L"SIZE"),   85, LVCFMT_RIGHT);
+    AddCol(3, TR(L"YENİ", L"NEW"),    85, LVCFMT_RIGHT);
+    AddCol(4, TR(L"ORAN", L"RATIO"),    70, LVCFMT_RIGHT);
+    AddCol(5, TR(L"DURUM", L"STATUS"),  190);
 
     g_hProg = CreateWindowExW(0, L"UpxProg", L"", WS_CHILD | WS_VISIBLE,
                               0, 0, 10, 10, hwnd, (HMENU) ID_PROG, hi, NULL);
@@ -1338,31 +1404,32 @@ static void CreateUi(HWND hwnd) {
     g_hSeg = CreateWindowExW(0, L"UpxSeg", L"", WS_CHILD | WS_VISIBLE,
                              0, 0, 10, 10, hwnd, (HMENU) ID_SEG, hi, NULL);
 
-    g_btnAddFile = MakeButton(hwnd, ID_BTN_ADDFILE, L"Dosya Ekle", BK_GHOST, L"+");
-    g_btnAddDir  = MakeButton(hwnd, ID_BTN_ADDDIR,  L"Klasör Ekle", BK_GHOST, L"+");
-    g_btnDel     = MakeButton(hwnd, ID_BTN_DEL,     L"Kaldır",     BK_GHOST);
-    g_btnClear   = MakeButton(hwnd, ID_BTN_CLEAR,   L"Temizle",    BK_GHOST);
+    g_btnAddFile = MakeButton(hwnd, ID_BTN_ADDFILE, TR(L"Dosya Ekle", L"Add Files"), BK_GHOST, L"+");
+    g_btnAddDir  = MakeButton(hwnd, ID_BTN_ADDDIR,  TR(L"Klasör Ekle", L"Add Folder"), BK_GHOST, L"+");
+    g_btnDel     = MakeButton(hwnd, ID_BTN_DEL,     TR(L"Kaldır", L"Remove"),     BK_GHOST);
+    g_btnClear   = MakeButton(hwnd, ID_BTN_CLEAR,   TR(L"Temizle", L"Clear"),    BK_GHOST);
 
     const wchar_t *chkText[6] = {
-        L"En iyi sıkıştırma (--best)",
-        L"LZMA algoritması (--lzma)",
-        L"Ultra brute (çok yavaş)",
-        L"Zorla sıkıştır (--force)",
-        L"Yedek oluştur (.bak)",
-        L"Çıktı klasörüne yaz"
+        TR(L"En iyi sıkıştırma (--best)", L"Best compression (--best)"),
+        TR(L"LZMA algoritması (--lzma)", L"LZMA algorithm (--lzma)"),
+        TR(L"Ultra brute (çok yavaş)", L"Ultra brute (very slow)"),
+        TR(L"Zorla sıkıştır (--force)", L"Force compression (--force)"),
+        TR(L"Yedek oluştur (.bak)", L"Create backup (.bak)"),
+        TR(L"Çıktı klasörüne yaz", L"Write to output folder")
     };
     for (int i = 0; i < 6; i++)
         g_chk[i] = MakeButton(hwnd, ID_CHK_BEST + i, chkText[i], BK_CHECK);
 
-    g_btnTheme = MakeButton(hwnd, ID_BTN_THEME, g_light ? L"Koyu tema" : L"Beyaz tema", BK_GHOST);
-    g_btnOutDir = MakeButton(hwnd, ID_BTN_OUTDIR, L"Klasör seç...", BK_GHOST);
+    g_btnTheme = MakeButton(hwnd, ID_BTN_THEME, g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"), BK_GHOST);
+    g_btnLang = MakeButton(hwnd, ID_BTN_LANG, g_en ? L"Türkçe" : L"English", BK_GHOST);
+    g_btnOutDir = MakeButton(hwnd, ID_BTN_OUTDIR, TR(L"Klasör seç...", L"Choose folder..."), BK_GHOST);
     EnableWindow(g_btnOutDir, FALSE);
 
-    g_btnPack   = MakeButton(hwnd, ID_BTN_PACK,   L"SIKIŞTIR", BK_PRIMARY);
-    g_btnUnpack = MakeButton(hwnd, ID_BTN_UNPACK, L"Aç",       BK_GHOST);
+    g_btnPack   = MakeButton(hwnd, ID_BTN_PACK,   TR(L"SIKIŞTIR", L"COMPRESS"), BK_PRIMARY);
+    g_btnUnpack = MakeButton(hwnd, ID_BTN_UNPACK, TR(L"Aç", L"Unpack"),       BK_GHOST);
     g_btnTest   = MakeButton(hwnd, ID_BTN_TEST,   L"Test",     BK_GHOST);
-    g_btnInfo   = MakeButton(hwnd, ID_BTN_INFO,   L"Bilgi",    BK_GHOST);
-    g_btnCancel = MakeButton(hwnd, ID_BTN_CANCEL, L"İptal",    BK_DANGER);
+    g_btnInfo   = MakeButton(hwnd, ID_BTN_INFO,   TR(L"Bilgi", L"Info"),    BK_GHOST);
+    g_btnCancel = MakeButton(hwnd, ID_BTN_CANCEL, TR(L"İptal", L"Cancel"),    BK_DANGER);
     SetBtnEnabled(g_btnCancel, false);
 
     DragAcceptFiles(hwnd, TRUE);
@@ -1445,7 +1512,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else                cnt += AddOneFile(p, false);
         }
         DragFinish(hd);
-        AppendLog(Fmt(L"%d dosya eklendi (sürükle-bırak).", cnt));
+        AppendLog(Fmt(TR(L"%d dosya eklendi (sürükle-bırak).", L"%d file(s) added (drag and drop)."), cnt));
         UpdateStatusBar();
         return 0;
     }
@@ -1463,7 +1530,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 SetBtnEnabled(g_btnOutDir, on);
                 if (on && g_opt.outDir.empty()) {
                     std::wstring d;
-                    if (DlgPickFolder(d, L"Çıktı klasörünü seçin")) {
+                    if (DlgPickFolder(d, TR(L"Çıktı klasörünü seçin", L"Select output folder"))) {
                         g_opt.outDir = d;
                         SetWindowTextW(g_btnOutDir, d.c_str());
                         InvalidateRect(g_btnOutDir, NULL, FALSE);
@@ -1486,9 +1553,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_BTN_INFO:    StartJob(JOB_INFO);   break;
         case ID_BTN_CANCEL:  CancelJob();     break;
         case ID_BTN_THEME:   ToggleTheme(hwnd); break;
+        case ID_BTN_LANG:    ToggleLanguage(hwnd); break;
         case ID_BTN_OUTDIR: {
             std::wstring d;
-            if (DlgPickFolder(d, L"Çıktı klasörünü seçin")) {
+            if (DlgPickFolder(d, TR(L"Çıktı klasörünü seçin", L"Select output folder"))) {
                 g_opt.outDir = d;
                 SetWindowTextW(g_btnOutDir, d.c_str());
                 InvalidateRect(g_btnOutDir, NULL, FALSE);
@@ -1589,7 +1657,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_CLOSE:
         if (InterlockedCompareExchange(&g_running, 0, 0)) {
-            if (MessageBoxW(hwnd, L"İşlem devam ediyor. Yine de kapatılsın mı?",
+            if (MessageBoxW(hwnd, TR(L"İşlem devam ediyor. Yine de kapatılsın mı?", L"A job is still running. Close anyway?"),
                             L"UPX Packer", MB_ICONWARNING | MB_YESNO) != IDYES)
                 return 0;
             CancelJob();
@@ -1616,6 +1684,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
                                            ICC_BAR_CLASSES | ICC_PROGRESS_CLASS};
     InitCommonControlsEx(&ic);
     SetPalette(LoadThemeSetting());
+    g_en = LoadLangSetting();
+    g_status = TR(L"Hazır", L"Ready");
     InitDarkMode();
 
     HDC sdc = GetDC(NULL);
@@ -1667,8 +1737,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
 
     g_upxPath = ExtractUpx();
     if (g_upxPath.empty()) {
-        AppendLog(L"HATA: upx.exe bulunamadı. upx.exe dosyasını bu programın yanına koyun.");
-        MessageBoxW(hwnd, L"upx.exe bulunamadı.\n\nupx.exe dosyasını bu programın bulunduğu klasöre kopyalayın.",
+        AppendLog(TR(L"HATA: upx.exe bulunamadı. upx.exe dosyasını bu programın yanına koyun.", L"ERROR: upx.exe not found. Place upx.exe next to this program."));
+        MessageBoxW(hwnd, TR(L"upx.exe bulunamadı.\n\nupx.exe dosyasını bu programın bulunduğu klasöre kopyalayın.", L"upx.exe not found.\n\nCopy upx.exe into the folder containing this program."),
                     L"UPX Packer", MB_ICONERROR);
     } else {
         std::wstring out;
@@ -1676,8 +1746,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
             std::vector<std::wstring> ls = SplitLines(out);
             if (!ls.empty()) g_upxVer = Trim(ls[0]);
         }
-        AppendLog(L"UPX Packer hazır  •  " + g_upxVer);
-        AppendLog(L"Dosyaları pencereye sürükleyip bırakın ya da 'Dosya Ekle' ile seçin.");
+        AppendLog(TR(L"UPX Packer hazır  •  ", L"UPX Packer ready  •  ") + g_upxVer);
+        AppendLog(TR(L"Dosyaları pencereye sürükleyip bırakın ya da 'Dosya Ekle' ile seçin.", L"Drag and drop files onto the window or use 'Add Files'."));
     }
 
     // komut satirindan gelen dosyalar
@@ -1689,7 +1759,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
             if (IsDirectory(argv[i])) c += AddFolder(argv[i], true);
             else                      c += AddOneFile(argv[i], false);
         }
-        if (c) AppendLog(Fmt(L"%d dosya komut satırından eklendi.", c));
+        if (c) AppendLog(Fmt(TR(L"%d dosya komut satırından eklendi.", L"%d file(s) added from the command line."), c));
         LocalFree(argv);
     }
     UpdateStatusBar();
