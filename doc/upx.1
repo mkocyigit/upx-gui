@@ -55,7 +55,7 @@
 .\" ========================================================================
 .\"
 .IX Title "UPX 1"
-.TH UPX 1 2026-11-26 "upx 5.3.1" " "
+.TH UPX 1 2026-12-12 "upx 5.9.0" " "
 .\" For nroff, turn off justification.  Always turn off hyphenation; it makes
 .\" way too many mistakes in technical documents.
 .if n .ad l
@@ -203,6 +203,17 @@ the terminal output
 .PP
 \&\fB\-\-no\-lzma\fR: do not use LZMA compression
 .PP
+\&\fB\-\-no\-zstd\fR: do not use Zstandard with \fB\-\-brute\fR and \fB\-\-all\-methods\fR
+.PP
+\&\fB\-\-no\-misa77\fR: do not use misa77 with \fB\-\-brute\fR and \fB\-\-all\-methods\fR
+.PP
+\&\fB\-\-zstd\fR: use Zstandard [linux/amd64, linux/arm64 and win64/pe only;
+decompresses much faster than LZMA, compresses better than NRV; other
+formats warn and use NRV]
+.PP
+\&\fB\-\-misa77\fR: use misa77 [linux/amd64, linux/arm64 and win64/pe only;
+decompresses faster than Zstandard; other formats warn and use NRV]
+.PP
 \&\fB\-\-brute\fR: try all available compression methods & filters [slow]
 .PP
 \&\fB\-\-ultra\-brute\fR: try even more compression variants [very slow]
@@ -247,6 +258,13 @@ to use it for large files.
 .Sp
 (Note that \fB\-\-lzma\fR is automatically enabled by \fB\-\-all\-methods\fR and
 \&\fB\-\-brute\fR, use \fB\-\-no\-lzma\fR to override.)
+.IP \(bu 4
+For linux/amd64, linux/arm64 and win64/pe executables, shared libraries and DLLs there's \fB\-\-zstd\fR,
+which compresses better than NRV and decompresses much faster than LZMA.
+For large programs it even starts them faster than NRV.
+See the L/"NOTES FOR LINUX [general]"> and L/"NOTES FOR WIN32/PE"> sections below.
+\&\fB\-\-misa77\fR, for the same files, usually compresses a little better than
+\&\fB\-\-zstd\fR and decompresses faster.
 .IP \(bu 4
 Try if \fB\-\-overlay=strip\fR works.
 .IP \(bu 4
@@ -557,6 +575,47 @@ General notes:
 \&    Typical reasons for this to happen are that the program has somehow
 \&    been modified after compression.
 \&    Running \`strace \-o strace.log compressed_file\*(Aq will tell you more.
+.Ve
+.PP
+Zstandard compression (linux/amd64 and linux/arm64 only)
+.PP
+.Vb 5
+\&  For amd64 and arm64 ELF executables and shared libraries, \-\-zstd selects
+\&  Zstandard; other formats refuse it. \-\-brute and \-\-all\-methods try it
+\&  too and keep the method with the smallest file, counting the size of
+\&  its decompressor. As LZMA usually wins there, use \-\-brute \-\-no\-lzma
+\&  to choose between zstd and NRV only.
+\&
+\&  Compared to NRV, files are a few percent smaller, and compared to
+\&  LZMA, they are about 15% larger. Decompression at program start is
+\&  several times faster than LZMA (measured on amd64). For files larger
+\&  than 512 KiB UPX links a fast zstd decompressor, which starts such
+\&  programs even faster than NRV but adds about 6 KiB to the compressed
+\&  file; smaller files, and files packed with \-\-small, get a compact
+\&  one instead.
+\&
+\&  Compression levels \-1 .. \-9 and \-\-best map to the zstd
+\&  levels 1, 3, 5, 7, 9, 12, 15, 18, 19 and 22.
+.Ve
+.PP
+misa77 compression (linux/amd64 and linux/arm64 only)
+.PP
+.Vb 7
+\&  For the same files, \-\-misa77 selects misa77, and \-\-brute and
+\&  \-\-all\-methods try it too. On amd64, bash and python3 packed with
+\&  misa77 were about 3\-5% smaller than with zstd and started about 10%
+\&  faster. The choice of decompressor is as for \-\-zstd: files larger
+\&  than 512 KiB get a fast one, which adds about 3\-6 KiB to the
+\&  compressed file; smaller files, and files packed with \-\-small, get a
+\&  compact one.
+\&
+\&  The decompressor needs work memory of about 3 times the size of a
+\&  block of the program, up to 808 KiB for blocks of 256 KiB and more,
+\&  which it maps while it decompresses each block and unmaps before the
+\&  program runs.
+\&
+\&  Compression levels \-1 .. \-6 use misa77 level 11, \-7 and \-8 level 12,
+\&  \-9 and \-\-best level 13.
 .Ve
 .SS "NOTES FOR LINUX/ELF386"
 .IX Subsection "NOTES FOR LINUX/ELF386"
@@ -881,6 +940,21 @@ can increase the packed size; this information is compressed along with
 the program data. Older versions of \fBUPX\fR reject PE files packed with
 \&\fB\-\-exact\fR rather than unpacking them without the byte-identity guarantee.
 Relocation stripping is incompatible with exact mode.
+.PP
+For win64/pe (amd64 and arm64) EXEs and DLLs, \fB\-\-zstd\fR selects
+Zstandard, as described in the Linux notes: small files and \fB\-\-small\fR get
+a compact decompressor, files over 512 KiB a fast one, and \fB\-\-brute\fR and
+\&\fB\-\-all\-methods\fR try it too. The decompressor is stored uncompressed in
+PE files, so the fast one adds about 14 KiB (amd64) or 11 KiB (arm64).
+.PP
+\&\fB\-\-misa77\fR selects misa77, which decompresses faster than Zstandard and
+compresses about as well. The choice of decompressor is as for \fB\-\-zstd\fR:
+the compact one adds about 4 KiB, the fast one about 12 KiB, and
+\&\fB\-\-brute\fR and \fB\-\-all\-methods\fR try misa77 too. Its decompressor needs up
+to 808 KiB of work memory, which \fBUPX\fR reserves in the virtual size of
+the packed file's second section: this takes no space in the file, but
+adds to the size of the program in memory. Compression levels \-1 .. \-6
+use misa77 level 11, \-7 and \-8 level 12, \-9 and \fB\-\-best\fR level 13.
 .PP
 Exact mode does not currently support EFI or WinCE ARM images, PE files
 without raw-backed sections, overlapping raw or virtual section data, or

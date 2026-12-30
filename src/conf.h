@@ -644,8 +644,9 @@ using upx::tribool;
 // #define M_CL1B_LE16   13
 #define M_LZMA        14
 #define M_DEFLATE     15 // NOT YET USED
-#define M_ZSTD        16 // NOT YET USED
+#define M_ZSTD        16 // amd64/arm64-linux.elf and amd64/arm64-win64.pe only
 #define M_BZIP2       17 // NOT YET USED
+#define M_MISA77      18 // amd64/arm64-linux.elf and amd64/arm64-win64.pe only
 // compression methods internal usage
 #define M_ALL         (-1)
 #define M_END         (-2)
@@ -661,6 +662,7 @@ using upx::tribool;
 #define M_IS_DEFLATE(x) ((x) == M_DEFLATE)
 #define M_IS_ZSTD(x)    ((x) == M_ZSTD)
 #define M_IS_BZIP2(x)   ((x) == M_BZIP2)
+#define M_IS_MISA77(x)  ((x) == M_MISA77)
 
 // filters internal usage
 #define FT_END         (-1)
@@ -674,6 +676,7 @@ using upx::tribool;
 
 #define WITH_LZMA 1
 #define WITH_UCL  1
+// WITH_MISA77 and WITH_ZSTD come from the build (CMakeLists.txt)
 #ifndef WITH_ZLIB
 #define WITH_ZLIB 1
 #endif
@@ -725,6 +728,12 @@ struct lzma_compress_config_t final {
     void reset() noexcept;
 };
 
+struct misa77_compress_config_t final {
+    unsigned dummy;
+
+    void reset() noexcept;
+};
+
 struct ucl_compress_config_t final : public REAL_ucl_compress_config_t {
     void reset() noexcept { memset(this, 0xff, sizeof(*this)); }
 };
@@ -742,7 +751,9 @@ struct zlib_compress_config_t final {
 };
 
 struct zstd_compress_config_t final {
-    unsigned dummy;
+    // if > 0: the output must pass upx_zstd_test_overlap() with this margin
+    // (see PackUnix::packExtent); else smaller zstd blocks are tried
+    unsigned overlap_overhead;
 
     void reset() noexcept;
 };
@@ -750,6 +761,7 @@ struct zstd_compress_config_t final {
 struct upx_compress_config_t final {
     bzip2_compress_config_t conf_bzip2;
     lzma_compress_config_t conf_lzma;
+    misa77_compress_config_t conf_misa77;
     ucl_compress_config_t conf_ucl;
     zlib_compress_config_t conf_zlib;
     zstd_compress_config_t conf_zstd;
@@ -757,6 +769,7 @@ struct upx_compress_config_t final {
     void reset() noexcept {
         conf_bzip2.reset();
         conf_lzma.reset();
+        conf_misa77.reset();
         conf_ucl.reset();
         conf_zlib.reset();
         conf_zstd.reset();
@@ -784,6 +797,12 @@ struct lzma_compress_result_t final {
     unsigned num_fast_bytes;
     unsigned match_finder_cycles;
     unsigned num_probs; // (computed result)
+
+    void reset() noexcept { mem_clear(this); }
+};
+
+struct misa77_compress_result_t final {
+    unsigned dummy;
 
     void reset() noexcept { mem_clear(this); }
 };
@@ -817,6 +836,7 @@ struct upx_compress_result_t final {
 
     bzip2_compress_result_t result_bzip2;
     lzma_compress_result_t result_lzma;
+    misa77_compress_result_t result_misa77;
     ucl_compress_result_t result_ucl;
     zlib_compress_result_t result_zlib;
     zstd_compress_result_t result_zstd;
@@ -825,6 +845,7 @@ struct upx_compress_result_t final {
         debug.reset();
         result_bzip2.reset();
         result_lzma.reset();
+        result_misa77.reset();
         result_ucl.reset();
         result_zlib.reset();
         result_zstd.reset();

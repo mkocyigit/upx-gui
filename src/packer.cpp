@@ -366,8 +366,8 @@ void Packer::verifyOverlappingDecompression(byte *o_ptr, unsigned o_size, Filter
 //   - you can enforce an upper_limit (so that we can fail early)
 **************************************************************************/
 
-unsigned Packer::findOverlapOverhead(const byte *buf, const byte *tbuf, unsigned range,
-                                     unsigned upper_limit) const {
+unsigned Packer::findOverlapOverhead(const byte *buf, const byte *tbuf, const unsigned range,
+                                     const unsigned upper_limit) const {
     assert((int) range >= 0);
 
     // prepare to deal with very pessimistic values
@@ -384,8 +384,11 @@ unsigned Packer::findOverlapOverhead(const byte *buf, const byte *tbuf, unsigned
         assert(m <= high);
         assert(m < overhead || overhead == 0);
         nr++;
-        bool success = testOverlappingDecompression(buf, tbuf, m);
-        // printf("testOverlapOverhead(%d): %d %d: %d -> %d\n", nr, low, high, m, (int)success);
+        const bool success = testOverlappingDecompression(buf, tbuf, m);
+        if (opt->debug.debug_level >= 2) {
+            fprintf(stderr, "\ntestOverlapOverhead(%2u): %u %u: %u -> %d (%u %u)\n", nr, low, high,
+                    m, (int) success, range, upper_limit);
+        }
         if (success) {
             overhead = m;
             // Succeed early if m lies in [low .. low+range-1], i.e. if
@@ -401,7 +404,9 @@ unsigned Packer::findOverlapOverhead(const byte *buf, const byte *tbuf, unsigned
         m = (low & high) + ((low ^ high) >> 1); // avoid overflow
     }
 
-    // printf("findOverlapOverhead: %d (%d tries)\n", overhead, nr);
+    if (opt->debug.debug_level >= 2) {
+        fprintf(stderr, "\nfindOverlapOverhead: %d (%d tries)\n", overhead, nr);
+    }
     if (overhead == 0)
         throwInternalError("this is an oo bug");
 
@@ -460,7 +465,7 @@ void Packer::copyOverlay(OutputFile *fo, unsigned overlay, MemBuffer &buf, bool 
     assert((int) buf_size > 0);
 
     do {
-        unsigned len = overlay < buf_size ? overlay : buf_size;
+        const unsigned len = overlay < buf_size ? overlay : buf_size;
         fi->readx(buf, len);
         fo->write(buf, len);
         overlay -= len;
@@ -502,6 +507,16 @@ void Packer::updatePackHeader() {
     assert(opt->cmd == CMD_COMPRESS);
     //
     const int *m = getCompressionMethods(opt->method, opt->level);
+    if (M_IS_ZSTD(opt->method) && !M_IS_ZSTD(m[0])) {
+        // fall back to the format's default method, which is NRV
+        m = getCompressionMethods(M_NONE, opt->level);
+        printWarn(fi->getName(), "--zstd is not supported for this format: use NRV");
+    }
+    if (M_IS_MISA77(opt->method) && !M_IS_MISA77(m[0])) {
+        // as for --zstd
+        m = getCompressionMethods(M_NONE, opt->level);
+        printWarn(fi->getName(), "--misa77 is not supported for this format: use NRV");
+    }
     ph.method = m[0];
     ph.level = opt->level;
     if (ph.level < 0)
@@ -920,6 +935,10 @@ int Packer::prepareMethods(int *methods, int ph_method, const int *all_methods) 
             continue;
         if (opt->all_methods && opt->all_methods_use_lzma != 1 && M_IS_LZMA(method))
             continue;
+        if (opt->all_methods && opt->all_methods_no_zstd && M_IS_ZSTD(method))
+            continue;
+        if (opt->all_methods && opt->all_methods_no_misa77 && M_IS_MISA77(method))
+            continue;
         // check duplicate
         assert(Packer::isValidCompressionMethod(method));
         for (int i = 0; i < nmethods; i++)
@@ -1123,9 +1142,12 @@ void Packer::compressWithFilters(byte *i_ptr,
                 continue;
             }
             // filter success
-            NO_printf("\nfilter: id 0x%02x size %6d, calls %5d/%5d/%3d/%5d/%5d, cto 0x%02x\n",
-                      ft.id, ft.buf_len, ft.calls, ft.noncalls, ft.wrongcalls, ft.firstcall,
-                      ft.lastcall, ft.cto);
+            if (opt->debug.debug_level >= 2) {
+                fprintf(stderr,
+                        "\nfilter: id 0x%02x size %9d, calls %5d/%5d/%3d/%5d/%9d, cto 0x%02x\n",
+                        ft.id, ft.buf_len, ft.calls, ft.noncalls, ft.wrongcalls, ft.firstcall,
+                        ft.lastcall, ft.cto);
+            }
             if (nfilters_success_total != 0 && o_tmp == o_ptr) {
                 o_tmp_buf.allocForCompression(i_len);
                 o_tmp = o_tmp_buf;
@@ -1148,12 +1170,26 @@ void Packer::compressWithFilters(byte *i_ptr,
                         assert(lsize > 0);
                     }
                 }
-                NO_printf("\n%2d %02x: %d +%4d +%3d = %d  (best: %d +%4d +%3d = %d)\n", ph.method,
-                          ph.filter, ph.c_len, lsize, hdr_c_len, ph.c_len + lsize + hdr_c_len,
-                          best_ph.c_len, best_ph_lsize, best_hdr_c_len,
-                          best_ph.c_len + best_ph_lsize + best_hdr_c_len);
+                if (opt->debug.debug_level >= 1) {
+                    fprintf(stderr,
+                            "\n%2d 0x%02x:%9d+%5d+%3d =%9d (%5d)  [best: %9d+%5d+%3d =%9d "
+                            "(%5d)]\n",
+                            ph.method, ph.filter, ph.c_len, lsize, hdr_c_len,
+                            ph.c_len + lsize + hdr_c_len, ph.overlap_overhead, best_ph.c_len,
+                            best_ph_lsize, best_hdr_c_len,
+                            best_ph.c_len + best_ph_lsize + best_hdr_c_len,
+                            best_ph.overlap_overhead);
+                }
                 bool update = false;
-                if (ph.c_len + lsize + hdr_c_len < best_ph.c_len + best_ph_lsize + best_hdr_c_len)
+                if (inhibit_compression_check && best_ph_lsize == 0) {
+                    // Against the initial "stored" best: with the compression check
+                    // inhibited (e.g. one extent of several) the loader is part of
+                    // the output anyway, so do not count it. Else a large loader
+                    // (zstd) kept a well-compressible block uncompressed.
+                    if (ph.c_len + hdr_c_len < best_ph.c_len)
+                        update = true;
+                } else if (ph.c_len + lsize + hdr_c_len <
+                           best_ph.c_len + best_ph_lsize + best_hdr_c_len)
                     update = true;
                 else if (ph.c_len + lsize + hdr_c_len ==
                          best_ph.c_len + best_ph_lsize + best_hdr_c_len) {

@@ -27,7 +27,7 @@ else()
     cmake_minimum_required(VERSION "3.8" FATAL_ERROR) # CMake >= 3.8 is needed for CXX_STANDARD 17
 endif()
 
-set(UPX_VERSION_STRING "5.3.1") # this should match src/version.h
+set(UPX_VERSION_STRING "5.9.0") # this should match src/version.h
 
 # support functions and some utility
 include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/functions.cmake")
@@ -268,7 +268,34 @@ endif()
 # internal settings; these may change in a future versions
 set(UPX_CONFIG_DISABLE_THREADS ON) # multithreading is currently not used; maybe in UPX version 6
 set(UPX_CONFIG_DISABLE_BZIP2 ON)   # bzip2 is currently not used; we might need it to decompress linux kernels
-set(UPX_CONFIG_DISABLE_ZSTD ON)    # zstd is currently not used; maybe in UPX version 6
+# zstd: --zstd method for amd64/arm64 linux ELF and win64 PE
+option(UPX_CONFIG_DISABLE_ZSTD "Do not build with zstd." OFF)
+# misa77: --misa77 method for amd64/arm64 linux ELF and win64 PE. Its compressor in
+# vendor/misa77 needs a 64-bit little-endian host, C++20 and gcc or clang; without them
+# UPX is built without misa77.
+option(UPX_CONFIG_DISABLE_MISA77 "Do not build with misa77." OFF)
+if(NOT UPX_CONFIG_DISABLE_MISA77)
+    if(DEFINED CMAKE_CXX_BYTE_ORDER) # CMake >= 3.20
+        set(upx_misa77_byte_order "${CMAKE_CXX_BYTE_ORDER}")
+    else()
+        set(upx_misa77_byte_order "")
+        include(TestBigEndian)
+        test_big_endian(upx_misa77_big_endian)
+        if(upx_misa77_big_endian)
+            set(upx_misa77_byte_order "BIG_ENDIAN")
+        endif()
+    endif()
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(STATUS "misa77: needs a 64-bit host; building without misa77")
+        set(UPX_CONFIG_DISABLE_MISA77 ON)
+    elseif("${upx_misa77_byte_order}" STREQUAL "BIG_ENDIAN")
+        message(STATUS "misa77: needs a little-endian host; building without misa77")
+        set(UPX_CONFIG_DISABLE_MISA77 ON)
+    elseif(NOT GNU_FRONTEND OR NOT "cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
+        message(STATUS "misa77: needs gcc or clang with C++20; building without misa77")
+        set(UPX_CONFIG_DISABLE_MISA77 ON)
+    endif()
+endif()
 
 upx_cmake_include_hook(4_targets)
 
@@ -327,6 +354,12 @@ if(NOT UPX_CONFIG_DISABLE_C_STANDARD)
 endif()
 endif() # UPX_CONFIG_DISABLE_ZSTD
 
+if(NOT UPX_CONFIG_DISABLE_MISA77)
+# the misa77 compressor: one file, which includes misa77's code for the host ISA
+add_library(upx_vendor_misa77 STATIC misc/misa77/compress_misa77_enc.cpp)
+set_property(TARGET upx_vendor_misa77 PROPERTY CXX_STANDARD 20)
+endif() # UPX_CONFIG_DISABLE_MISA77
+
 upx_add_glob_files(upx_SOURCES "src/*.cpp" "src/[cfu]*/*.cpp")
 add_executable(upx ${upx_SOURCES})
 if(NOT UPX_CONFIG_DISABLE_CXX_STANDARD)
@@ -338,6 +371,9 @@ if(NOT UPX_CONFIG_DISABLE_BZIP2)
 endif()
 if(NOT UPX_CONFIG_DISABLE_ZSTD)
     target_link_libraries(upx upx_vendor_zstd)
+endif()
+if(NOT UPX_CONFIG_DISABLE_MISA77)
+    target_link_libraries(upx upx_vendor_misa77)
 endif()
 if(Threads_FOUND)
     target_link_libraries(upx Threads::Threads)
@@ -401,6 +437,19 @@ endif()
 upx_add_target_extra_compile_options(${t} UPX_CONFIG_EXTRA_COMPILE_OPTIONS_ZSTD)
 endif() # UPX_CONFIG_DISABLE_ZSTD
 
+if(NOT UPX_CONFIG_DISABLE_MISA77)
+set(t upx_vendor_misa77)
+target_include_directories(${t} PRIVATE vendor/misa77/include vendor/misa77/src)
+upx_compile_target_debug_with_O2(${t})
+upx_sanitize_target(${t})
+if(MSVC_FRONTEND)
+    target_compile_options(${t} PRIVATE -EHsc ${warn_WN} -wd4456 ${warn_WX})
+elseif(GNU_FRONTEND)
+    target_compile_options(${t} PRIVATE ${warn_Wall} -Wno-cast-align -Wno-shadow ${warn_Werror})
+endif()
+upx_add_target_extra_compile_options(${t} UPX_CONFIG_EXTRA_COMPILE_OPTIONS_MISA77)
+endif() # UPX_CONFIG_DISABLE_MISA77
+
 set(t upx)
 target_include_directories(${t} PRIVATE vendor)
 target_compile_definitions(${t} PRIVATE $<$<CONFIG:Debug>:DEBUG=1>)
@@ -424,6 +473,9 @@ if(NOT UPX_CONFIG_DISABLE_BZIP2)
 endif()
 if(NOT UPX_CONFIG_DISABLE_ZSTD)
     target_compile_definitions(${t} PRIVATE WITH_ZSTD=1)
+endif()
+if(NOT UPX_CONFIG_DISABLE_MISA77)
+    target_compile_definitions(${t} PRIVATE WITH_MISA77=1)
 endif()
 if(HAVE_UTIMENSAT)
     target_compile_definitions(${t} PRIVATE USE_UTIMENSAT=1)
@@ -468,6 +520,10 @@ if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
     upx_add_test(upx-sysinfo-2     upx --sysinfo -v)
     upx_add_test(upx-sysinfo-3     upx --sysinfo -vv)
     if(NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
+        set(UPX_TEST_ZSTD ON)
+        if(NOT UPX_CONFIG_DISABLE_MISA77)
+            set(UPX_TEST_MISA77 ON)
+        endif()
         # IMPORTANT NOTE: these tests can only work if the host executable format
         #   is supported by UPX!
         include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/self_pack_test.cmake")

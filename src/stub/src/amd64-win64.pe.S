@@ -89,7 +89,7 @@ section         PEISDLL1
 section         PEMAIN01
                 //; remember to keep stack 16-byte aligned!
 
-#if UPX_VERSION_HEX >= 0x060000
+#if UPX_VERSION_HEX >= 0x050900
                 push    r9  // save in-reg args next to on-stack args
                 push    r8
                 push    rdx
@@ -230,6 +230,92 @@ section         LZMA_HEAD
 section         LZMA_TAIL
                 leave
                 pop     rax
+
+// zstd: C-coded upx_zstd_decompress(src, src_len, dst, &dst_len) in
+// arch/amd64/zstd_d_c{s,f}.S, compiled for the SysV ABI (args in rdi, rsi,
+// rdx, rcx; rbx, rbp, r12-r15 preserved). The blobs use no xmm registers
+// and no red zone. buildLoader picks ZSTD_CALLS+ZSTD_S (small decoder)
+// or ZSTD_CALLF+ZSTD_F (fast decoder).
+section         ZSTD_HEAD
+                push    rbp
+                mov     rbp, rsp
+                and     rsp, -16
+                // The decoder keeps ~14 KiB of work memory on the stack and
+                // allocates it at once, but Windows commits the stack one
+                // guard page at a time: touch each page first (32 KiB).
+                mov     rax, rsp
+                mov     ecx, 8
+zstd_probe:
+                sub     rax, 0x1000
+                test    [rax], eax
+                loop    zstd_probe
+                mov     eax, IMM32(zstd_u_len)
+                push    rax             // dst_len: in capacity, out size
+                mov     rcx, rsp        // arg4 = &dst_len
+                push    rax             // keep rsp 16-byte aligned at the call
+                mov     rdx, rdi        // arg3 = dst
+                mov     rdi, rsi        // arg1 = src
+                mov     esi, IMM32(zstd_c_len) // arg2 = src_len
+section         ZSTD_CALLS
+                call    zstd_s
+                jmp     zstd_tail
+section         ZSTD_CALLF
+                call    zstd_f
+                jmp     zstd_tail
+section         ZSTD_F
+zstd_f:
+#include "arch/amd64/zstd_d_cf.S"
+section         ZSTD_S
+zstd_s:
+#include "arch/amd64/zstd_d_cs.S"
+section         ZSTD_TAIL
+zstd_tail:
+                test    eax, eax
+                jz      zstd_ok
+                ud2                     // corrupt data: stop, do not run it
+zstd_ok:
+                leave
+
+// misa77: C-coded upx_misa77_decompress(src, src_len, dst, &dst_len, wrkmem)
+// in arch/amd64/misa77_d_c{s,f}.S, SysV ABI like the zstd blobs above (arg5
+// in r8; no xmm registers, no red zone). Its work memory, up to 808 KiB, is
+// not on the stack but at misa77_wrkmem past the end of UPX1's data, in the
+// zero-filled part of the section that the packer reserves for it; it need
+// not be initialized. Each stack frame of the decoders is below 4 KiB, so
+// Windows' guard page grows the stack without probing. buildLoader picks
+// MISA77_CALLS+MISA77_S (small decoder) or MISA77_CALLF+MISA77_F (fast).
+section         MISA77_HEAD
+                push    rbp
+                mov     rbp, rsp
+                and     rsp, -16
+                mov     eax, IMM32(misa77_u_len)
+                push    rax             // dst_len: in capacity, out size
+                mov     rcx, rsp        // arg4 = &dst_len
+                push    rax             // keep rsp 16-byte aligned at the call
+                lea     r8, [rdi + misa77_wrkmem] // arg5 = wrkmem
+                mov     rdx, rdi        // arg3 = dst
+                mov     rdi, rsi        // arg1 = src
+                mov     esi, IMM32(misa77_c_len) // arg2 = src_len
+section         MISA77_CALLS
+                call    misa77_s
+                jmp     misa77_tail
+section         MISA77_CALLF
+                call    misa77_f
+                jmp     misa77_tail
+section         MISA77_F
+misa77_f:
+#include "arch/amd64/misa77_d_cf.S"
+section         MISA77_S
+misa77_s:
+#include "arch/amd64/misa77_d_cs.S"
+section         MISA77_TAIL
+misa77_tail:
+                test    eax, eax
+                jz      misa77_ok
+                ud2                     // corrupt data: stop, do not run it
+misa77_ok:
+                leave
+
 // =============
 section         PEMAIN10
                 pop     rsi             // load vaddr
@@ -324,7 +410,7 @@ section         PEIERDLL
                 pop     rdi
                 pop     rsi
                 pop     rbx
-#if UPX_VERSION_HEX >= 0x060000
+#if UPX_VERSION_HEX >= 0x050900
                 pop     rcx  // restore in-reg args
                 pop     rdx
                 pop     r8
@@ -334,7 +420,7 @@ section         PEIERDLL
                 ret
 
 section         PEIEREXE
-#if UPX_VERSION_HEX >= 0x060000
+#if UPX_VERSION_HEX >= 0x050900
                 // mov     ecx, 127
                 push    127; pop rcx
                 call    [rip + ExitProcess]
@@ -466,7 +552,7 @@ section         PEMAIN20
                 pop     rdi
                 pop     rsi
                 pop     rbx
-#if UPX_VERSION_HEX >= 0x060000
+#if UPX_VERSION_HEX >= 0x050900
                 pop     rcx  // restore in-reg args
                 pop     rdx
                 pop     r8

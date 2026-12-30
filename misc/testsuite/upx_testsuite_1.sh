@@ -304,7 +304,7 @@ fi
 if [[ $UPX_TESTSUITE_LEVEL -ge 8 ]]; then
 testdir=t170_compress_all_methods_no_lzma_5_no_filter
 mkdir $testdir; v=expected_sha256sums__$testdir; echo -n "${!v}" >$testdir/.sha256sums.expected
-time testsuite_run_compress --all-methods --no-lzma -5 --no-filter
+time testsuite_run_compress --all-methods --no-lzma --no-misa77 --no-zstd -5 --no-filter
 fi
 
 #***********************************************************************

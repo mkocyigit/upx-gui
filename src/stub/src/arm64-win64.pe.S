@@ -89,6 +89,21 @@ section PEISDLL1
         JMPADDR original_entry
 .Lprocess_attach:
 
+section PEISDLLM
+        cmp     w1, #1                           // DLL_PROCESS_ATTACH
+        b.eq    .Lmisa_attach
+        adr     x9, .Lmisa_ready
+        ldr     w9, [x9]
+        cbz     w9, .Lmisa_not_ready
+        JMPADDR original_entry
+.Lmisa_not_ready:
+        // Windows also calls DLL_PROCESS_DETACH after a rejected attach.
+        mov     w0, #1
+        ret
+.Lmisa_ready:
+        .word   0
+.Lmisa_attach:
+
 section PEMAIN01
 //#if UPX_VERSION_HEX >= 0x060000
         stp     x0, x1, [sp, #-4*NBPW]!  // save in-reg arss
@@ -139,12 +154,63 @@ section PECALL2E
 section PECALLLZ
         bl      lzma_decode
 
+// zstd: upx_zstd_decompress(src=x0, src_len=w1, dst=x2, &dst_len=x3) -> w0,
+// the same ABI as above (it ignores w4). The decoder reserves about 14 KiB
+// of stack at once (sub sp, sp, #0x3830), past the guard page that Windows
+// grows the stack with, so touch the next 32 KiB a page at a time first.
+section ZSTD_PROBE
+        mov     x9, sp
+        mov     w10, #8
+.Lzstd_probe:
+        sub     x9, x9, #0x1000
+        ldr     wzr, [x9]
+        subs    w10, w10, #1
+        b.ne    .Lzstd_probe
+section PECALLZS
+        bl      zstd_s                          // small decoder
+section PECALLZF
+        bl      zstd_f                          // fast decoder
+section ZSTD_CHECK                              // w0 != 0: corrupt data
+        cbz     w0, .Lzstd_ok
+        brk     #0
+.Lzstd_ok:
+
+// misa77: upx_misa77_decompress(src=x0, src_len=w1, dst=x2, &dst_len=x3,
+// wrkmem=x4) -> w0, the ABI above with the work memory in x4 (not the
+// method). That memory, up to 808 KiB, is at misa77_wrkmem past the end of
+// UPX1's data, in the zero-filled part of the section that the packer
+// reserves for it; it need not be initialized. Each stack frame of the
+// decoders is below 4 KiB, so no probing as for zstd.
+section MISA77_ARGS
+        LDVAL   x4, misa77_wrkmem
+        add     x4, x19, x4                     // wrkmem = xdst + misa77_wrkmem
+section PECALLMS
+        bl      misa77_s                        // small decoder
+section PECALLMF
+        bl      misa77_f                        // fast decoder
+section MISA77_CHECK                            // w0 != 0: corrupt data
+        cbz     w0, .Lmisa77_ok
+        brk     #0
+.Lmisa77_ok:
+
 section PEMAIN10
         add     sp, sp, #16                     // discard &u_len slot
 
 section PETLSHAK2                               // restore the TLS index
         ldp     x9, x10, [sp], #16
         str     w10, [x9]
+
+section MISA77_DLL_CHECK                        // w0 != 0: decoder failed
+        cbz     w0, .Lmisa_dll_ok
+        ldp     x19, x20, [sp, #16]
+        ldp     x29, x30, [sp], #32
+//#if UPX_VERSION_HEX >= 0x060000
+        ldp     x2, x3, [sp,  #2*NBPW]  // restore in-reg args
+        ldp     x0, x1, [sp], #4*NBPW
+//#endif
+        mov     w0, wzr                         // FALSE: reject DLL_PROCESS_ATTACH
+        ret
+.Lmisa_dll_ok:
 
 // =============
 // ============= FILTER
@@ -274,7 +340,8 @@ section PETLSC
         LDADDR  x9, FlushInstructionCache
         ldr     x9, [x9]
         blr     x9
-        mov     x0, x19                          // tls_module_base (image base region)
+        LDVAL   x0, tls_module_base
+        add     x0, x19, x0                     // module base
         mov     w1, #1                           // DLL_PROCESS_ATTACH
         mov     x2, xzr                          // reserved
         bl      PETLSC2
@@ -283,6 +350,10 @@ section PETLSC
 // ============= JUMP TO ORIGINAL ENTRY POINT
 // =============
 
+section MISA77_DLL_READY
+        adr     x9, .Lmisa_ready
+        mov     w10, #1
+        str     w10, [x9]
 section PEDOJUMP
         ldp     x19, x20, [sp, #16]
         ldp     x29, x30, [sp], #32
@@ -330,6 +401,28 @@ section NRV2E
 #define NO_SYNC_CACHE 1
 #include "arch/arm64/v8/lzma_d.S"
 #undef NO_SYNC_CACHE
+
+// freestanding C decoders, see src/stub/src/c/zstd_d_c.c and
+// arch/arm64/v8/Makefile.extra; called by PECALLZF / PECALLZS above
+section         ZSTD_F
+        .balign 4
+zstd_f:  // -O2 UPX_ZSTD_FAST=1
+#include "arch/arm64/v8/zstd_d_cf.S"
+section         ZSTD_S
+        .balign 4
+zstd_s:  // -Os UPX_ZSTD_FAST=0
+#include "arch/arm64/v8/zstd_d_cs.S"
+
+// freestanding C decoders, see src/stub/src/c/misa77_d_c.c and
+// arch/arm64/v8/Makefile.extra; called by PECALLMF / PECALLMS above
+section         MISA77_F
+        .balign 4
+misa77_f:  // -O2 UPX_MISA77_FAST=1
+#include "arch/arm64/v8/misa77_d_cf.S"
+section         MISA77_S
+        .balign 4
+misa77_s:  // -Os UPX_MISA77_FAST=0
+#include "arch/arm64/v8/misa77_d_cs.S"
 
 // =============
 // ============= TLS callback support, part 2 (the handler)

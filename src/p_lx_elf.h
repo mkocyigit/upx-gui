@@ -47,6 +47,9 @@ public:
 
 protected:
     virtual const int *getCompressionMethods(int method, int level) const override;
+    bool zstd_small_decoder() const;  // choose ZSTD_DEC10 (small) or ZSTD_DEC20 (fast)
+    char const *zstd_loader_sections() const;
+    char const *misa77_loader_sections() const;
 
     // All other virtual functions in this class must be pure virtual
     // because they depend on Elf32 or Elf64 data structures, which differ.
@@ -334,6 +337,9 @@ protected:
     virtual void pack4(OutputFile *, Filter &) override;  // append pack header
     virtual unsigned forward_Shdrs(OutputFile *fo, Elf64_Ehdr *ehdro);
     virtual void unpack(OutputFile *fo) override;
+    virtual void test() override;  // unpack(nullptr), then checkLoaderChecksum()
+    void checkLoaderChecksum();
+    static bool checkLoaderVersion(byte const *p, unsigned len);
     virtual void un_asl_dynsym(unsigned orig_file_size, OutputFile *);
     virtual void un_shlib_1(
         OutputFile *const fo,
@@ -522,6 +528,7 @@ public:
     virtual const char *getName() const override { return "linux/amd64"; }
     virtual const char *getFullName(const options_t *) const override { return "amd64-linux.elf"; }
     virtual const int *getFilters() const override;
+    virtual const int *getCompressionMethods(int method, int level) const override;
 protected:
     virtual void pack1(OutputFile *, Filter &) override;  // generate executable header
     virtual void buildLoader(const Filter *) override;
@@ -539,6 +546,7 @@ public:
     virtual const char *getName() const override { return "linux/arm64"; }
     virtual const char *getFullName(const options_t *) const override { return "arm64-linux.elf"; }
     virtual const int *getFilters() const override;
+    virtual const int *getCompressionMethods(int method, int level) const override;
 protected:
     virtual void pack1(OutputFile *, Filter &) override;  // generate executable header
     virtual void buildLoader(const Filter *) override;

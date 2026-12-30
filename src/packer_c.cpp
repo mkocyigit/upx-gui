@@ -52,6 +52,14 @@
 }
 
 /*static*/ bool Packer::isValidCompressionMethod(int m) noexcept {
+#if (WITH_ZSTD)
+    if (M_IS_ZSTD(m))
+        return true;
+#endif
+#if (WITH_MISA77)
+    if (M_IS_MISA77(m))
+        return true;
+#endif
     return M_IS_LZMA(m) || M_IS_NRV2B(m) || M_IS_NRV2D(m) || M_IS_NRV2E(m);
 }
 
@@ -109,6 +117,43 @@ const int *Packer::getDefaultCompressionMethods_le32(int method, int level, int 
     if (level == 1 || small)
         return m_nrv2b;
     return m_nrv2e;
+}
+
+// M_ZSTD on request (--zstd), and as a candidate of M_ALL (--brute,
+// --all-methods), which then keeps the smallest total size
+const int *Packer::getDefaultCompressionMethods_le32_zstd(int method, int level, int small) const {
+#if (WITH_ZSTD)
+    // getDefaultCompressionMethods_le32() m_all plus M_ZSTD before M_ULTRA_BRUTE
+    static const int m_all[] = {M_NRV2B_LE32,  M_NRV2D_LE32, M_NRV2E_LE32, M_LZMA, M_ZSTD,
+                                M_ULTRA_BRUTE, M_LZMA_003,   M_LZMA_407,   M_END};
+    static const int m_zstd[] = {M_ZSTD, M_END};
+    if (M_IS_ZSTD(method))
+        return m_zstd;
+    if (method == M_ALL)
+        return m_all;
+#endif
+    return getDefaultCompressionMethods_le32(method, level, small);
+}
+
+// M_MISA77 on request (--misa77), and as a candidate of M_ALL, like M_ZSTD
+const int *Packer::getDefaultCompressionMethods_le32_zstd_misa77(int method, int level,
+                                                                 int small) const {
+#if (WITH_MISA77)
+    // getDefaultCompressionMethods_le32_zstd() m_all plus M_MISA77 before M_ULTRA_BRUTE
+#if (WITH_ZSTD)
+    static const int m_all[] = {M_NRV2B_LE32, M_NRV2D_LE32,  M_NRV2E_LE32, M_LZMA,     M_ZSTD,
+                                M_MISA77,     M_ULTRA_BRUTE, M_LZMA_003,   M_LZMA_407, M_END};
+#else
+    static const int m_all[] = {M_NRV2B_LE32,  M_NRV2D_LE32, M_NRV2E_LE32, M_LZMA, M_MISA77,
+                                M_ULTRA_BRUTE, M_LZMA_003,   M_LZMA_407,   M_END};
+#endif
+    static const int m_misa77[] = {M_MISA77, M_END};
+    if (M_IS_MISA77(method))
+        return m_misa77;
+    if (method == M_ALL)
+        return m_all;
+#endif
+    return getDefaultCompressionMethods_le32_zstd(method, level, small);
 }
 
 /*************************************************************************

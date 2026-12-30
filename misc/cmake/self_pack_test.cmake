@@ -129,11 +129,64 @@ if(NOT UPX_CONFIG_DISABLE_RUN_PACKED_TEST)
 endif()
 
 #
+# zstd tests (see UPX_TEST_ZSTD in CMakeLists.txt)
+#
+
+if(UPX_TEST_ZSTD)
+    # upx itself is larger than 512 KiB: the stub gets the fast zstd decoder
+    upx_add_test(upx-self-pack-zstd     upx -3 --zstd "${upx_self_exe}" ${fo} -o upx-packed-zstd${exe})
+    upx_add_test(upx-list-zstd          upx -l upx-packed-zstd${exe})
+    upx_add_test(upx-fileinfo-zstd      upx --fileinfo upx-packed-zstd${exe})
+    upx_add_test(upx-test-zstd          upx -t upx-packed-zstd${exe})
+    upx_add_test(upx-unpack-zstd        upx -d upx-packed-zstd${exe} ${fo} -o upx-unpacked-zstd${exe})
+    upx_add_test(upx-compare-zstd       "${CMAKE_COMMAND}" -E compare_files upx-unpacked${exe} upx-unpacked-zstd${exe})
+    foreach(action IN ITEMS list fileinfo test unpack)
+        upx_test_depends(upx-${action}-zstd upx-self-pack-zstd)
+    endforeach()
+    upx_test_depends(upx-compare-zstd   "upx-unpack;upx-unpack-zstd")
+    set_tests_properties(upx-self-pack-zstd PROPERTIES COST 20)
+    if(NOT UPX_CONFIG_DISABLE_RUN_PACKED_TEST)
+        upx_add_test(upx-run-packed-zstd ${emu} ./upx-packed-zstd${exe} --version-short)
+        upx_test_depends(upx-run-packed-zstd upx-self-pack-zstd)
+    endif()
+endif()
+
+#
+# misa77 tests (see UPX_TEST_MISA77 in CMakeLists.txt); amd64/arm64-linux.elf
+# and win64/pe have misa77, other formats warn and use NRV
+#
+
+if(UPX_TEST_MISA77)
+    upx_add_test(upx-self-pack-misa77   upx -3 --misa77 "${upx_self_exe}" ${fo} -o upx-packed-misa77${exe})
+    upx_add_test(upx-list-misa77        upx -l upx-packed-misa77${exe})
+    upx_add_test(upx-fileinfo-misa77    upx --fileinfo upx-packed-misa77${exe})
+    upx_add_test(upx-test-misa77        upx -t upx-packed-misa77${exe})
+    upx_add_test(upx-unpack-misa77      upx -d upx-packed-misa77${exe} ${fo} -o upx-unpacked-misa77${exe})
+    upx_add_test(upx-compare-misa77     "${CMAKE_COMMAND}" -E compare_files upx-unpacked${exe} upx-unpacked-misa77${exe})
+    foreach(action IN ITEMS list fileinfo test unpack)
+        upx_test_depends(upx-${action}-misa77 upx-self-pack-misa77)
+    endforeach()
+    upx_test_depends(upx-compare-misa77 "upx-unpack;upx-unpack-misa77")
+    set_tests_properties(upx-self-pack-misa77 PROPERTIES COST 20)
+    if(NOT UPX_CONFIG_DISABLE_RUN_PACKED_TEST)
+        upx_add_test(upx-run-packed-misa77 ${emu} ./upx-packed-misa77${exe} --version-short)
+        upx_test_depends(upx-run-packed-misa77 upx-self-pack-misa77)
+    endif()
+endif()
+
+#
 # exhaustive tests
 #
 
 if(NOT UPX_CONFIG_DISABLE_EXHAUSTIVE_TESTS)
-    foreach(method IN ITEMS nrv2b nrv2d nrv2e lzma)
+    set(methods nrv2b nrv2d nrv2e lzma)
+    if(UPX_TEST_ZSTD)
+        list(APPEND methods zstd) # normal: fast decoder; --small: small decoder
+    endif()
+    if(UPX_TEST_MISA77)
+        list(APPEND methods misa77) # as zstd
+    endif()
+    foreach(method IN LISTS methods)
         foreach(level IN ITEMS 1 2 3 4 5 6 7)
             foreach(small IN ITEMS normal small)
                 set(s "${method}-${level}")

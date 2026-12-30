@@ -24,8 +24,36 @@
    <markus@oberhumer.com>
  */
 
+#define UPX_ZSTD_INTERFACE_ONLY 1
+#include "../src/stub/src/c/zstd_d_c.c"
+#undef UPX_ZSTD_INTERFACE_ONLY
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4127) // W4: conditional expression is constant
+#endif
+namespace N_ZSTD_F {
+int upx_zstd_decompress(const unsigned char *, unsigned, unsigned char *, unsigned *);
+int upx_zstd_decompress_wrk(const unsigned char *, unsigned, unsigned char *, unsigned *, void *);
+int upx_zstd_content_size(const unsigned char *src, unsigned src_len, unsigned *size);
+#define UPX_ZSTD_FAST 1
+#include "../src/stub/src/c/zstd_d_c.c"
+#undef UPX_ZSTD_FAST
+} // namespace N_ZSTD_F
+namespace N_ZSTD_S {
+int upx_zstd_decompress(const unsigned char *, unsigned, unsigned char *, unsigned *);
+int upx_zstd_decompress_wrk(const unsigned char *, unsigned, unsigned char *, unsigned *, void *);
+int upx_zstd_content_size(const unsigned char *src, unsigned src_len, unsigned *size);
+#define UPX_ZSTD_FAST 0
+#include "../src/stub/src/c/zstd_d_c.c"
+#undef UPX_ZSTD_FAST
+} // namespace N_ZSTD_S
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
+
 #include "../util/system_headers.h"
 #if WITH_ZSTD
+#define ZSTD_STATIC_LINKING_ONLY 1 // for ZSTD_c_useRowMatchFinder
 #include <zstd/lib/zstd.h>
 #include <zstd/lib/zstd_errors.h>
 #include <zstd/lib/compress/hist.h>
@@ -54,32 +82,30 @@ static int convert_errno_from_zstd(size_t zr) {
 }
 
 /*************************************************************************
-// TODO later: use advanced compression API for compression finetuning
+//
 **************************************************************************/
 
-int upx_zstd_compress(const upx_bytep src, unsigned src_len, upx_bytep dst, unsigned *dst_len,
-                      upx_callback_t *cb_parm, int method, int level,
-                      const upx_compress_config_t *cconf_parm, upx_compress_result_t *cresult) {
-    assert(method == M_ZSTD);
-    assert(level > 0);
-    assert(cresult != nullptr);
-    UNUSED(cb_parm);
+// max_block_size 0 is zstd's default (128 KiB)
+static int zstd_compress_once(const upx_bytep src, unsigned src_len, upx_bytep dst,
+                              unsigned *dst_len, int zstd_level, unsigned max_block_size) {
     int r = UPX_E_ERROR;
     size_t zr;
-    const zstd_compress_config_t *const lcconf = cconf_parm ? &cconf_parm->conf_zstd : nullptr;
-    zstd_compress_result_t *const res = &cresult->result_zstd;
-    res->reset();
-
-    // TODO later: map level 1..10 to zstd-level 1..22
-    if (level == 10)
-        level = 22;
-
-    // cconf overrides
-    if (lcconf) {
-        UNUSED(lcconf);
-    }
-
-    zr = ZSTD_compress(dst, *dst_len, src, src_len, level);
+    // Same output on every host: by default (ZSTD_ps_auto) zstd decides
+    // whether to use its row-based match finder depending on SSE2 or NEON
+    // being available, so e.g. an i586 build compressed differently, and
+    // upx-testsuite checksums differed. ZSTD_ps_enable matches what amd64
+    // and arm64 hosts did for inputs over 16 KiB (windowLog > 14).
+    ZSTD_CCtx *const cctx = ZSTD_createCCtx();
+    if (cctx == nullptr)
+        return UPX_E_OUT_OF_MEMORY;
+    zr = ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, zstd_level);
+    if (!ZSTD_isError(zr))
+        zr = ZSTD_CCtx_setParameter(cctx, ZSTD_c_useRowMatchFinder, ZSTD_ps_enable);
+    if (!ZSTD_isError(zr) && max_block_size > 0)
+        zr = ZSTD_CCtx_setParameter(cctx, ZSTD_c_maxBlockSize, (int) max_block_size);
+    if (!ZSTD_isError(zr))
+        zr = ZSTD_compress2(cctx, dst, *dst_len, src, src_len);
+    ZSTD_freeCCtx(cctx);
     if (ZSTD_isError(zr)) {
         *dst_len = 0; // TODO ???
         r = convert_errno_from_zstd(zr);
@@ -90,6 +116,59 @@ int upx_zstd_compress(const upx_bytep src, unsigned src_len, upx_bytep dst, unsi
         r = UPX_E_OK;
     }
 
+    return r;
+}
+
+// the in-place check of ph_testOverlappingDecompression(), against src
+static bool zstd_overlap_ok(const upx_bytep src, unsigned src_len, const upx_bytep dst,
+                            unsigned dst_len, unsigned overlap_overhead,
+                            const upx_compress_result_t *cresult) {
+    if (dst_len >= src_len)
+        return false;
+    const unsigned src_off = src_len + overlap_overhead - dst_len;
+    MemBuffer b(src_off + dst_len);
+    memcpy(b + src_off, dst, dst_len);
+    unsigned new_len = src_len;
+    int r = upx_zstd_test_overlap(raw_bytes(b, src_off + dst_len), src, src_off, dst_len, &new_len,
+                                  M_ZSTD, cresult);
+    return r == UPX_E_OK && new_len == src_len;
+}
+
+int upx_zstd_compress(const upx_bytep src, unsigned src_len, upx_bytep dst, unsigned *dst_len,
+                      upx_callback_t *cb_parm, int method, int level,
+                      const upx_compress_config_t *cconf_parm, upx_compress_result_t *cresult) {
+    assert(method == M_ZSTD);
+    assert(level > 0);
+    assert(cresult != nullptr);
+    UNUSED(cb_parm);
+    const zstd_compress_config_t *const lcconf = cconf_parm ? &cconf_parm->conf_zstd : nullptr;
+    zstd_compress_result_t *const res = &cresult->result_zstd;
+    res->reset();
+
+    // map UPX level 1..10 to zstd level; packing is done once, so lean strong
+    static const int zstd_levels[10] = {1, 3, 5, 7, 9, 12, 15, 18, 19, 22};
+    assert(level >= 1 && level <= 10);
+    const int zstd_level = zstd_levels[level - 1];
+
+    const unsigned dst_capacity = *dst_len;
+    int r = zstd_compress_once(src, src_len, dst, dst_len, zstd_level, 0);
+    if (r != UPX_E_OK || lcconf == nullptr || lcconf->overlap_overhead == 0)
+        return r;
+    if (zstd_overlap_ok(src, src_len, dst, *dst_len, lcconf->overlap_overhead, cresult))
+        return r;
+    // In-place decompression may need up to a whole zstd block (128 KiB) more
+    // than the compressed size, far beyond the margin of an ELF extent
+    // (PackUnix::OVERHEAD), so well-compressible blocks used to be stored
+    // uncompressed. Smaller zstd blocks need a smaller margin: use the largest
+    // one that fits. If none fits, the caller still stores the block.
+    for (unsigned bs = 64 * 1024; bs >= ZSTD_BLOCKSIZE_MAX_MIN; bs >>= 1) {
+        *dst_len = dst_capacity;
+        r = zstd_compress_once(src, src_len, dst, dst_len, zstd_level, bs);
+        if (r != UPX_E_OK)
+            return r;
+        if (zstd_overlap_ok(src, src_len, dst, *dst_len, lcconf->overlap_overhead, cresult))
+            break;
+    }
     return r;
 }
 
@@ -123,25 +202,48 @@ int upx_zstd_decompress(const upx_bytep src, unsigned src_len, upx_bytep dst, un
 // test_overlap - see <ucl/ucl.h> for semantics
 **************************************************************************/
 
-int upx_zstd_test_overlap(const upx_bytep buf, const upx_bytep tbuf, unsigned src_off,
-                          unsigned src_len, unsigned *dst_len, int method,
+int upx_zstd_test_overlap(const upx_bytep buf, const upx_bytep tbuf, const unsigned src_off,
+                          const unsigned src_len, unsigned *dst_len, int method,
                           const upx_compress_result_t *cresult) {
     assert(method == M_ZSTD);
 
+    const unsigned saved_dst_len = *dst_len;
     MemBuffer b(src_off + src_len);
-    memcpy(b + src_off, buf + src_off, src_len);
-    unsigned saved_dst_len = *dst_len;
-    int r = upx_zstd_decompress(raw_index_bytes(b, src_off, src_len), src_len,
-                                raw_bytes(b, *dst_len), dst_len, method, cresult);
-    if (r != UPX_E_OK)
-        return r;
-    if (*dst_len != saved_dst_len)
-        return UPX_E_ERROR;
-    // NOTE: there is a very tiny possibility that decompression has
-    //   succeeded but the data is not restored correctly because of
-    //   in-place buffer overlapping, so we use an extra memcmp().
-    if (tbuf != nullptr && memcmp(tbuf, b, *dst_len) != 0)
-        return UPX_E_ERROR;
+    {
+        b.fill(0, src_off, 0xfb);
+        memcpy(b + src_off, buf + src_off, src_len);
+        int r = upx_zstd_decompress(raw_index_bytes(b, src_off, src_len), src_len,
+                                    raw_bytes(b, *dst_len), dst_len, method, cresult);
+        if (r != UPX_E_OK)
+            return r;
+        if (*dst_len != saved_dst_len)
+            return UPX_E_ERROR;
+        // NOTE: there is a very tiny possibility that decompression has
+        //   succeeded but the data is not restored correctly because of
+        //   in-place buffer overlapping, so we use an extra memcmp().
+        if (tbuf != nullptr && memcmp(tbuf, b, *dst_len) != 0)
+            return UPX_E_ERROR;
+    }
+    {
+        b.fill(0, src_off, 0xfb);
+        memcpy(b + src_off, buf + src_off, src_len);
+        int r = N_ZSTD_F::upx_zstd_decompress(raw_index_bytes(b, src_off, src_len), src_len,
+                                              raw_bytes(b, *dst_len), dst_len);
+        if (r != UPX_E_OK)
+            return r;
+        if (*dst_len != saved_dst_len || (tbuf != nullptr && memcmp(tbuf, b, *dst_len) != 0))
+            return UPX_E_ERROR;
+    }
+    {
+        b.fill(0, src_off, 0xfb);
+        memcpy(b + src_off, buf + src_off, src_len);
+        int r = N_ZSTD_S::upx_zstd_decompress(raw_index_bytes(b, src_off, src_len), src_len,
+                                              raw_bytes(b, *dst_len), dst_len);
+        if (r != UPX_E_OK)
+            return r;
+        if (*dst_len != saved_dst_len || (tbuf != nullptr && memcmp(tbuf, b, *dst_len) != 0))
+            return UPX_E_ERROR;
+    }
     return UPX_E_OK;
 }
 

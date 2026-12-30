@@ -307,6 +307,12 @@ void show_help(int verbose) {
         fg = con_fg(f, fg);
         con_fprintf(f,
                     "  --lzma              try LZMA [slower but tighter than NRV]\n"
+#if (WITH_ZSTD)
+                    "  --zstd              use Zstandard [linux/amd64, linux/arm64, win64/pe]\n"
+#endif
+#if (WITH_MISA77)
+                    "  --misa77            use misa77 [linux/amd64, linux/arm64, win64/pe]\n"
+#endif
                     "  --brute             try all available compression methods & filters [slow]\n"
                     "  --ultra-brute       try even more compression variants [very slow]\n"
                     "\n");
@@ -521,6 +527,11 @@ void show_version(bool one_line) {
     if (v != nullptr && v[0])
         fprintf(f, "bzip2 data compression library %s\n", v);
 #endif
+#if (WITH_MISA77)
+    v = upx_misa77_version_string();
+    if (v != nullptr && v[0])
+        fprintf(f, "misa77 data compression library %s\n", v);
+#endif
 #if !defined(DOCTEST_CONFIG_DISABLE)
     fprintf(f, "doctest C++ testing framework version %s\n", DOCTEST_VERSION_STR);
 #endif
@@ -543,6 +554,10 @@ void show_version(bool one_line) {
 #if (WITH_BZIP2)
     // see vendor/bzip2/bzlib.h
     fprintf(f, "Copyright (C) 1996" "-2010 Julian Seward\n");
+#endif
+#if (WITH_MISA77)
+    // see vendor/misa77/LICENSE
+    fprintf(f, "Copyright (C) 2026" "-2026 Shreyas Ghildiyal\n");
 #endif
 #if !defined(DOCTEST_CONFIG_DISABLE)
     // see vendor/doctest/LICENSE.txt
