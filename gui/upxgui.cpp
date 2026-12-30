@@ -74,9 +74,9 @@ static inline int S(int v) { return MulDiv(v, g_dpi, 96); }
 enum {
     ID_BTN_ADDFILE = 1001, ID_BTN_ADDDIR, ID_BTN_DEL, ID_BTN_CLEAR,
     ID_BTN_PACK, ID_BTN_UNPACK, ID_BTN_TEST, ID_BTN_INFO, ID_BTN_CANCEL,
-    ID_BTN_OUTDIR, ID_BTN_THEME, ID_BTN_LANG, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
+    ID_BTN_OUTDIR, ID_BTN_THEME, ID_BTN_LANG, ID_LIST, ID_LOG, ID_PROG, ID_SEG, ID_SECTEDIT,
     ID_CHK_BEST = 1100, ID_CHK_LZMA, ID_CHK_ZSTD, ID_CHK_MISA77, ID_CHK_BRUTE, ID_CHK_FORCE,
-    ID_CHK_BACKUP, ID_CHK_OUT, ID_CHK_OVERLAY
+    ID_CHK_BACKUP, ID_CHK_OUT, ID_CHK_RENAME, ID_CHK_OVERLAY
 };
 #define APPM_ITEM   (WM_APP + 1)   // wParam = index
 #define APPM_LOG    (WM_APP + 2)   // lParam = new wstring*
@@ -102,13 +102,16 @@ struct Options {
     int  level = 9;
     bool best = false, lzma = false, zstd = false, misa77 = false, brute = false, force = false;
     bool backup = false, useOutDir = false, overlayCopy = true;
+    bool renameSect = false;
     std::wstring outDir;
+    std::wstring sectNames[3];
 };
 
 static std::vector<FileItem> g_items;
 static CRITICAL_SECTION      g_cs;
 static HWND  g_hMain, g_hList, g_hLog, g_hProg, g_hSeg;
 static HWND  g_hOutEdit;
+static HWND  g_hSectEdit[3];
 static std::wstring g_upxPath;
 static std::wstring g_upxVer = L"";
 static volatile LONG g_running = 0;
@@ -585,6 +588,58 @@ static std::wstring BuildArgs(int mode, const Options &o, const FileItem &it,
     return a;
 }
 
+// PE bolum (section) adlarini degistir: UPX0/UPX1/UPX2 -> <taban>0/1/2
+// Dosya calismaya devam eder ama "upx -d"/"upx -t" artik taniyamaz.
+static std::string SanitizeSectName(const std::wstring &in) {
+    std::string out;
+    for (wchar_t c : in) {
+        if ((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') ||
+            (c >= L'0' && c <= L'9') || c == L'.' || c == L'_')
+            out.push_back((char) c);
+        if (out.size() >= 8) break;
+    }
+    return out;
+}
+
+static int RenamePeSections(const std::wstring &path, const std::string names[3]) {
+    bool any = false;
+    for (int i = 0; i < 3; i++)
+        if (!names[i].empty()) any = true;
+    if (!any) return -1;
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return -1;
+    BYTE hdr[0x10000];
+    DWORD got = 0;
+    if (!ReadFile(f, hdr, sizeof(hdr), &got, NULL) || got < 0x40) { CloseHandle(f); return -1; }
+    auto u16 = [&](DWORD o) { return (DWORD) hdr[o] | ((DWORD) hdr[o + 1] << 8); };
+    auto u32 = [&](DWORD o) { return (DWORD) hdr[o] | ((DWORD) hdr[o + 1] << 8) |
+                                     ((DWORD) hdr[o + 2] << 16) | ((DWORD) hdr[o + 3] << 24); };
+    if (hdr[0] != 'M' || hdr[1] != 'Z') { CloseHandle(f); return -1; }
+    DWORD pe = u32(0x3c);
+    if (pe + 24 + 2 > got || hdr[pe] != 'P' || hdr[pe + 1] != 'E' || hdr[pe + 2] || hdr[pe + 3]) {
+        CloseHandle(f); return -1;
+    }
+    DWORD nsec = u16(pe + 6), optsz = u16(pe + 20);
+    DWORD secoff = pe + 24 + optsz;
+    if (nsec == 0 || nsec > 96 || secoff + (DWORD) nsec * 40 > got) { CloseHandle(f); return -1; }
+    int count = 0;
+    for (int i = 0; i < 3 && (DWORD) i < nsec; i++) {
+        if (names[i].empty()) continue;
+        DWORD o = secoff + (DWORD) i * 40;
+        BYTE name8[8] = {0};
+        size_t n = names[i].size();
+        if (n > 8) n = 8;
+        memcpy(name8, names[i].data(), n);
+        LONG lo = (LONG) o;
+        if (SetFilePointer(f, lo, NULL, FILE_BEGIN) != (DWORD) lo) continue;
+        DWORD wr = 0;
+        if (WriteFile(f, name8, 8, &wr, NULL) && wr == 8) count++;
+    }
+    CloseHandle(f);
+    return count;
+}
+
 static DWORD WINAPI WorkerProc(LPVOID param) {
     Job *job = (Job *) param;
     size_t n;
@@ -653,6 +708,22 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
                             HumanSize(before).c_str(), HumanSize(after).c_str(), pct));
                 if (out.find(L"is not supported for this format: use NRV") != std::wstring::npos)
                     LogLine(TR(L"        Seçilen yöntem bu biçimde desteklenmiyor, NRV kullanıldı.", L"        The selected method is not supported for this format, NRV was used."));
+                if (job->opt.renameSect) {
+                    std::string sn[3];
+                    for (int k = 0; k < 3; k++) sn[k] = SanitizeSectName(job->opt.sectNames[k]);
+                    int rc2 = RenamePeSections(outPath, sn);
+                    bool breaks = !sn[0].empty() &&
+                                  !(sn[0].size() >= 3 && sn[0][0] == 'U' && sn[0][1] == 'P' && sn[0][2] == 'X');
+                    if (rc2 > 0) {
+                        LogLine(Fmt(TR(L"        %d bölüm adı değiştirildi.", L"        renamed %d section(s)."), rc2));
+                        if (breaks)
+                            LogLine(TR(L"        1. bölüm UPX adını kaybetti: dosya artık UPX ile açılamaz.", L"        the first section lost its UPX name: the file can no longer be unpacked by UPX."));
+                    } else if (rc2 == 0) {
+                        LogLine(TR(L"        değiştirilecek bölüm bulunamadı.", L"        no section to rename."));
+                    } else {
+                        LogLine(TR(L"        bölüm adları değiştirilemedi.", L"        could not rename sections."));
+                    }
+                }
             } else {
                 std::wstring msg = LastMeaningfulLine(out);
                 if (msg.find(L"AlreadyPacked") != std::wstring::npos ||
@@ -944,6 +1015,7 @@ static void ToggleTheme(HWND hwnd) {
     ListView_SetTextColor(g_hList, C_TEXT);
     SetWindowTheme(g_hList, g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
     SetWindowTheme(g_hLog,  g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
+    for (int i = 0; i < 3; i++) SetWindowTheme(g_hSectEdit[i], g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
     SetWindowTextW(g_btnTheme, g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"));
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
     RedrawWindow(hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
@@ -1018,6 +1090,13 @@ static void LayoutAll(HWND hwnd) {
         if (i == 6) py += S(6);        // "Cikti klasoru" oncesi bosluk
     }
     MoveW(g_btnOutDir, px, py, pw, S(28));
+    py += S(28) + S(10);
+    MoveW(g_chk[8], px, py, pw, S(24));
+    py += S(28);
+    for (int i = 0; i < 3; i++) {
+        MoveW(g_hSectEdit[i], px + S(22), py, pw - S(22), S(24));
+        py += S(28);
+    }
 
     // alt dugmeler
     int bYb = ch - S(SB_H) - S(16);
@@ -1216,7 +1295,8 @@ static void SetBusy(bool busy) {
     SetBtnEnabled(g_btnTest,    !busy);
     SetBtnEnabled(g_btnInfo,    !busy);
     SetBtnEnabled(g_btnOutDir,  !busy);
-    for (int i = 0; i < 8; i++) SetBtnEnabled(g_chk[i], !busy);
+    for (int i = 0; i < 9; i++) SetBtnEnabled(g_chk[i], !busy);
+    for (int i = 0; i < 3; i++) EnableWindow(g_hSectEdit[i], !busy && IsChecked(g_chk[8]));
     SetBtnEnabled(g_btnCancel, busy);
     EnableWindow(g_hSeg, !busy);
 }
@@ -1246,7 +1326,22 @@ static void StartJob(int mode) {
     o.force  = IsChecked(g_chk[5]);
     o.backup = IsChecked(g_chk[6]);
     o.useOutDir = IsChecked(g_chk[7]);
+    o.renameSect = IsChecked(g_chk[8]);
     o.outDir = g_opt.outDir;
+    if (o.renameSect) {
+        bool any = false;
+        for (int k = 0; k < 3; k++) {
+            wchar_t sb[32] = L"";
+            GetWindowTextW(g_hSectEdit[k], sb, 31);
+            std::string sn = SanitizeSectName(sb);
+            o.sectNames[k].assign(sn.begin(), sn.end());
+            if (!sn.empty()) any = true;
+        }
+        if (!any) {
+            MessageBoxW(g_hMain, TR(L"En az bir bölüm için ad girin (A-Z, 0-9, en çok 8 karakter).", L"Enter a name for at least one section (A-Z, 0-9, up to 8 characters)."), L"UPX Packer", MB_ICONWARNING);
+            return;
+        }
+    }
     if (o.useOutDir && o.outDir.empty()) {
         MessageBoxW(g_hMain, TR(L"Çıktı klasörü seçilmedi.", L"No output folder selected."), L"UPX Packer", MB_ICONWARNING);
         return;
@@ -1351,7 +1446,7 @@ static void ApplyLanguage(HWND hwnd) {
     SetWindowTextW(g_btnAddDir,  TR(L"Klasör Ekle", L"Add Folder"));
     SetWindowTextW(g_btnDel,     TR(L"Kaldır", L"Remove"));
     SetWindowTextW(g_btnClear,   TR(L"Temizle", L"Clear"));
-    const wchar_t *chk[8][2] = {
+    const wchar_t *chk[9][2] = {
         {L"En iyi sıkıştırma (--best)", L"Best compression (--best)"},
         {L"LZMA algoritması (--lzma)",  L"LZMA algorithm (--lzma)"},
         {L"Zstandard (--zstd, 64 bit)", L"Zstandard (--zstd, 64-bit)"},
@@ -1359,8 +1454,9 @@ static void ApplyLanguage(HWND hwnd) {
         {L"Ultra brute (çok yavaş)",    L"Ultra brute (very slow)"},
         {L"Zorla sıkıştır (--force)",   L"Force compression (--force)"},
         {L"Yedek oluştur (.bak)",       L"Create backup (.bak)"},
-        {L"Çıktı klasörüne yaz",        L"Write to output folder"}};
-    for (int i = 0; i < 8; i++) SetWindowTextW(g_chk[i], chk[i][g_en ? 1 : 0]);
+        {L"Çıktı klasörüne yaz",        L"Write to output folder"},
+        {L"Bölüm adlarını değiştir",     L"Rename sections"}};
+    for (int i = 0; i < 9; i++) SetWindowTextW(g_chk[i], chk[i][g_en ? 1 : 0]);
     SetWindowTextW(g_btnOutDir, TR(L"Klasör seç...", L"Choose folder..."));
     SetWindowTextW(g_btnPack,   TR(L"SIKIŞTIR", L"COMPRESS"));
     SetWindowTextW(g_btnUnpack, TR(L"Aç", L"Unpack"));
@@ -1423,7 +1519,7 @@ static void CreateUi(HWND hwnd) {
     g_btnDel     = MakeButton(hwnd, ID_BTN_DEL,     TR(L"Kaldır", L"Remove"),     BK_GHOST);
     g_btnClear   = MakeButton(hwnd, ID_BTN_CLEAR,   TR(L"Temizle", L"Clear"),    BK_GHOST);
 
-    const wchar_t *chkText[8] = {
+    const wchar_t *chkText[9] = {
         TR(L"En iyi sıkıştırma (--best)", L"Best compression (--best)"),
         TR(L"LZMA algoritması (--lzma)", L"LZMA algorithm (--lzma)"),
         TR(L"Zstandard (--zstd, 64 bit)", L"Zstandard (--zstd, 64-bit)"),
@@ -1431,10 +1527,23 @@ static void CreateUi(HWND hwnd) {
         TR(L"Ultra brute (çok yavaş)", L"Ultra brute (very slow)"),
         TR(L"Zorla sıkıştır (--force)", L"Force compression (--force)"),
         TR(L"Yedek oluştur (.bak)", L"Create backup (.bak)"),
-        TR(L"Çıktı klasörüne yaz", L"Write to output folder")
+        TR(L"Çıktı klasörüne yaz", L"Write to output folder"),
+        TR(L"Bölüm adlarını değiştir", L"Rename sections")
     };
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
         g_chk[i] = MakeButton(hwnd, ID_CHK_BEST + i, chkText[i], BK_CHECK);
+
+    const wchar_t *cue[3] = {L"UPX0", L"UPX1", L"UPX2 / .rsrc"};
+    for (int i = 0; i < 3; i++) {
+        g_hSectEdit[i] = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+            WS_CHILD | WS_VISIBLE | ES_LEFT | ES_AUTOHSCROLL,
+            0, 0, 10, 10, hwnd, (HMENU) (ID_SECTEDIT + i), hi, NULL);
+        SendMessageW(g_hSectEdit[i], EM_SETLIMITTEXT, 8, 0);
+        SendMessageW(g_hSectEdit[i], WM_SETFONT, (WPARAM) g_fUi, TRUE);
+        SendMessageW(g_hSectEdit[i], EM_SETCUEBANNER, TRUE, (LPARAM) cue[i]);
+        SetWindowTheme(g_hSectEdit[i], g_light ? L"Explorer" : L"DarkMode_Explorer", NULL);
+        EnableWindow(g_hSectEdit[i], FALSE);
+    }
 
     g_btnTheme = MakeButton(hwnd, ID_BTN_THEME, g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"), BK_GHOST);
     g_btnLang = MakeButton(hwnd, ID_BTN_LANG, g_en ? L"Türkçe" : L"English", BK_GHOST);
@@ -1470,7 +1579,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mm = (MINMAXINFO *) lp;
         mm->ptMinTrackSize.x = S(920);
-        mm->ptMinTrackSize.y = S(660);
+        mm->ptMinTrackSize.y = S(820);
         return 0;
     }
 
@@ -1535,7 +1644,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_COMMAND: {
         int id = LOWORD(wp);
-        if (id >= ID_CHK_BEST && id <= ID_CHK_OUT) {
+        if (id >= ID_CHK_BEST && id <= ID_CHK_RENAME) {
             HWND h = (HWND) lp;
             if (!h) h = GetDlgItem(hwnd, id);
             SetChecked(h, !IsChecked(h));
@@ -1544,6 +1653,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (id >= ID_CHK_LZMA && id <= ID_CHK_MISA77 && IsChecked(h))   // yontemlerden yalnizca biri
                 for (int k = ID_CHK_LZMA; k <= ID_CHK_MISA77; k++)
                     if (k != id) SetChecked(g_chk[k - ID_CHK_BEST], false);
+            if (id == ID_CHK_RENAME) {
+                bool on = IsChecked(g_chk[8]);
+                for (int k = 0; k < 3; k++) EnableWindow(g_hSectEdit[k], on);
+                if (on) SetFocus(g_hSectEdit[0]);
+            }
             if (id == ID_CHK_OUT) {
                 bool on = IsChecked(g_chk[7]);
                 SetBtnEnabled(g_btnOutDir, on);
@@ -1743,7 +1857,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR lpCmdLine, int nShow) {
     // pencereyi birincil ekranin calisma alaninda ortala
     RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     int ww = (std::min)(S(1060), (int) (wa.right - wa.left));
-    int wh = (std::min)(S(720),  (int) (wa.bottom - wa.top));
+    int wh = (std::min)(S(840),  (int) (wa.bottom - wa.top));
     int wx = wa.left + ((wa.right - wa.left) - ww) / 2;
     int wy = wa.top  + ((wa.bottom - wa.top) - wh) / 2;
     HWND hwnd = CreateWindowExW(WS_EX_ACCEPTFILES, L"UpxGuiMain", L"UPX Packer",

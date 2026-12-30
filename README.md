@@ -18,6 +18,7 @@ Türkçe açıklama ve kullanım: [gui/OKUBENI.md](gui/OKUBENI.md)
 - Drag & drop files/folders, batch compress / decompress (`-d`) / test (`-t`) / info (`-l`)
 - Compression level 1–9, `--best`, `--lzma`, `--zstd`, `--misa77`, `--ultra-brute`, `--force`, backup (`-k`), output folder (`-o`)
 - English / Turkish UI (auto-detected, switchable), dark / light theme toggle (remembered), window opens centered, owner-drawn UI, PerMonitorV2 DPI aware, cancellable background jobs
+- Optionally rename the PE sections (`UPX0`, `UPX1`, `UPX2`/`.rsrc`) of each packed file, one name per section
 
 ### Zstandard (`--zstd`) and misa77 (`--misa77`)
 Both decompress much faster than LZMA and usually compress better than the default NRV;
@@ -26,7 +27,18 @@ decompresses faster than zstd and compresses about as well. Both work for 64-bit
 Linux ELF files). For other formats, such as 32-bit EXEs, UPX falls back to NRV and the log says so.
 Files packed with either method cannot be unpacked by UPX 5.3.1 or older.
 
+### Rename sections
+When **Rename sections** is on, after each file is packed the GUI rewrites the PE section
+names in place: one text field per section (`UPX0`, `UPX1`, `UPX2`/`.rsrc`). Leave a field empty
+to keep that section's original name; each name is up to 8 characters (A–Z, 0–9, `.`, `_`).
+The file still runs, but if you rename the first section away from `UPX...`, UPX no longer
+recognises it, so **Unpack** and **Test** stop working on that file. Leaving the first two
+(`UPX0`/`UPX1`) unchanged keeps the file unpackable.
+
 ## Changes
+**1.3.0**
+- Rename the PE sections of each packed file individually (optional)
+
 **1.2.0**
 - New misa77 (`--misa77`) option; the embedded UPX is now built with GCC, which misa77 needs
 

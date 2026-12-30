@@ -34,6 +34,7 @@ altına açılır.
 | Zorla sıkıştır | `--force` | CFG/overlay uyarılarını yok sayar |
 | Yedek oluştur | `-k` | orijinali `.bak` olarak saklar |
 | Çıktı klasörüne yaz | `-o` | orijinal dosyalara dokunmaz |
+| Bölüm adlarını değiştir | — | sıkıştırma sonrası PE bölüm adlarını (UPX0/UPX1/UPX2) tek tek değiştirir |
 
 > **Not:** Sıkıştırma dosyanın **üzerine yazar**. Geri dönüş istiyorsanız
 > "Yedek oluştur" veya "Çıktı klasörüne yaz" seçeneğini kullanın.
@@ -45,6 +46,15 @@ altına açılır.
 > UPX bu tür derlemeleri "kararsız beta, yalnızca test için" diye niteler; orijinal dosyalarınızın yedeğini saklayın.
 > LZMA, zstd ve misa77'den aynı anda yalnızca biri seçilebilir. 32 bit EXE gibi desteklenmeyen biçimlerde UPX, NRV kullanır ve
 > günlüğe not düşülür. Bu iki yöntemle sıkıştırılan dosyalar UPX 5.3.1 ve öncesiyle açılamaz.
+
+### Bölüm adlarını değiştirme
+
+**Bölüm adlarını değiştir** seçildiğinde, her dosya sıkıştırıldıktan sonra PE bölüm adları
+yerinde yeniden yazılır: her bölüm için bir metin kutusu vardır (`UPX0`, `UPX1`, `UPX2`/`.rsrc`).
+Bir kutuyu boş bırakırsanız o bölümün özgün adı korunur; her ad en çok 8 karakterdir
+(A–Z, 0–9, `.`, `_`). Dosya yine çalışır; ancak **ilk bölümün** adını `UPX...` dışında bir şeye
+çevirirseniz UPX dosyayı tanıyamaz ve o dosyada **Aç** ile **Test** çalışmaz. İlk iki bölümü
+(`UPX0`/`UPX1`) değiştirmezseniz dosya açılabilir kalır.
 
 ## Derleme
 
