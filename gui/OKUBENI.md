@@ -5,6 +5,8 @@ harici kütüphane yok. Derleme sonucu **tek bir exe** dosyasıdır (`UpxPacker.
 ~1 MB) — `upx.exe` kaynak olarak içine gömülüdür, çalışırken `%TEMP%\UpxGui`
 altına açılır.
 
+**İndir:** [UpxPacker.exe (v1.3.0)](https://github.com/mkocyigit/upx-gui/releases/download/gui-v1.3.0/UpxPacker.exe) — tek dosya, kurulum yok (64 bit Windows 10 ve üzeri). [Tüm sürümler](https://github.com/mkocyigit/upx-gui/releases).
+
 ## Kullanım
 
 `UpxPacker.exe` dosyasını çift tıklayın.
