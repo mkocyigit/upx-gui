@@ -38,6 +38,7 @@ recognises it, so **Unpack** and **Test** stop working on that file. Leaving the
 ## Changes
 **1.3.0**
 - Rename the PE sections of each packed file individually (optional)
+- Renaming the first section away from `UPX...` makes UPX no longer recognise the file, so **Unpack** (`upx -d`) and **Test** (`upx -t`) stop working on it; leave `UPX0`/`UPX1` unchanged to keep it unpackable
 
 **1.2.0**
 - New misa77 (`--misa77`) option; the embedded UPX is now built with GCC, which misa77 needs
