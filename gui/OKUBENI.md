@@ -29,6 +29,7 @@ altına açılır.
 | En iyi sıkıştırma | `--best` | seviyeden daha iyi, daha yavaş |
 | LZMA algoritması | `--lzma` | ~%5–10 daha küçük, yavaş |
 | Zstandard | `--zstd` | LZMA'dan çok daha hızlı açılır, dosya genelde biraz daha büyük olur; yalnızca 64 bit EXE/DLL |
+| misa77 | `--misa77` | zstd kadar iyi sıkıştırır, daha hızlı açılır; yalnızca 64 bit EXE/DLL |
 | Ultra brute | `--ultra-brute` | en küçük, çok yavaş |
 | Zorla sıkıştır | `--force` | CFG/overlay uyarılarını yok sayar |
 | Yedek oluştur | `-k` | orijinali `.bak` olarak saklar |
@@ -39,18 +40,20 @@ altına açılır.
 > Windows sistem dosyaları (GUARD_CF korumalı) `--force` olmadan sıkıştırılamaz;
 > imzalı dosyalarda sıkıştırma imzayı geçersiz kılar.
 
-> **zstd hakkında:** `--zstd` henüz kararlı bir UPX sürümünde yok. Bu yüzden programın içinde
+> **zstd ve misa77 hakkında:** Bu iki yöntem henüz kararlı bir UPX sürümünde yok. Bu yüzden programın içinde
 > UPX geliştirme dalının 29 Aralık 2026 tarihli hali (`aaf3ecc5`, 5.3.1 + yayımlanmamış 5.9.0) bulunur.
 > UPX bu tür derlemeleri "kararsız beta, yalnızca test için" diye niteler; orijinal dosyalarınızın yedeğini saklayın.
-> LZMA ile zstd birlikte seçilemez. 32 bit EXE gibi desteklenmeyen biçimlerde UPX, NRV kullanır ve
-> günlüğe not düşülür. zstd ile sıkıştırılan dosyalar UPX 5.3.1 ve öncesiyle açılamaz.
+> LZMA, zstd ve misa77'den aynı anda yalnızca biri seçilebilir. 32 bit EXE gibi desteklenmeyen biçimlerde UPX, NRV kullanır ve
+> günlüğe not düşülür. Bu iki yöntemle sıkıştırılan dosyalar UPX 5.3.1 ve öncesiyle açılamaz.
 
 ## Derleme
 
-Visual Studio 2022+ (C++ masaüstü iş yükü) gerekir.
+Visual Studio 2022+ (C++ masaüstü iş yükü) gerekir. `--misa77` için ayrıca `PATH` içinde MinGW-w64 GCC
+bulunmalıdır (örneğin `winget install BrechtSanders.WinLibs.POSIX.UCRT`); GCC yoksa UPX, MSVC ile
+`--misa77` desteği olmadan derlenir. Program 64 bit Windows 10 ve üzerinde çalışır.
 
 ```bat
-gui\build_upx.bat     :: UPX'i kaynaktan derler -> build\ninja-rel\upx.exe
+gui\build_upx.bat     :: UPX'i kaynaktan derler -> build\upx.exe
 gui\build.bat         :: GUI'yi derler          -> gui\UpxPacker.exe
 ```
 
