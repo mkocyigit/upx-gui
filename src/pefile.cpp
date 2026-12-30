@@ -190,8 +190,7 @@ int PeFile::readFileHeader() {
         fi->seek(pe_offset, SEEK_SET);
         fi->readx(&h, sizeof(h));
 
-        if (h.mz == 'M' + 'Z' * 256) // dos exe
-        {
+        if (h.mz == 'M' + 'Z' * 256) { // dos exe
             if (h.nexepos && h.nexepos < sizeof(ExeHeader)) {
                 // Overlapping MZ and PE headers by 'leanify', etc.
                 char buf[64];
@@ -287,6 +286,38 @@ void PeFile::Interval::flatten() {
 void PeFile::Interval::clear() {
     for (unsigned ic = 0; ic < ivnum; ic++)
         memset(base + ivarr[ic].start, 0, ivarr[ic].len);
+}
+
+// cheap sanity check of flatten() output: no wrap-around, sorted, disjoint
+void PeFile::Interval::check_flat() const {
+    for (unsigned ic = 0; ic < ivnum; ic++) {
+        const unsigned start = ivarr[ic].start, end = start + ivarr[ic].len;
+        if (end < start || (ic > 0 && start <= ivarr[ic - 1].start + ivarr[ic - 1].len))
+            throwInternalError("bad Interval");
+    }
+}
+
+void PeFile::Interval::clear(const Interval &keep) {
+    check_flat();
+    keep.check_flat();
+    unsigned jc = 0;
+    for (unsigned ic = 0; ic < ivnum; ic++) {
+        unsigned pos = ivarr[ic].start;
+        const unsigned end = pos + ivarr[ic].len;
+        while (jc < keep.ivnum && keep.ivarr[jc].start + keep.ivarr[jc].len <= pos)
+            jc++;
+        while (pos < end && jc < keep.ivnum && keep.ivarr[jc].start < end) {
+            const unsigned next = keep.ivarr[jc].start;
+            if (pos < next)
+                memset(base + pos, 0, next - pos);
+            pos = UPX_MAX(pos, keep.ivarr[jc].start + keep.ivarr[jc].len);
+            if (pos >= end)
+                break;
+            jc++;
+        }
+        if (pos < end)
+            memset(base + pos, 0, end - pos);
+    }
 }
 
 void PeFile::Interval::dump() const {
@@ -1290,7 +1321,7 @@ void PeFile::Export::convert(unsigned eoffs, unsigned esize) {
     size += len;
     iv.add_interval(edir.addrtable, len);
 
-    names = New(char *, edir.names + edir.functions + 1);
+    names = New0(char *, edir.names + edir.functions + 1); // ~Export() frees non-null entries
     if (edir.nameptrtable >= end || sizeof(LE32) * edir.names > end - edir.nameptrtable)
         throwCantPack("bad export name pointer table RVA %#x", (unsigned) edir.nameptrtable);
     for (unsigned ic = 0; ic < edir.names; ic++) {
@@ -1726,6 +1757,8 @@ const byte *PeFile::Resource::ntype() const { return current->parent->parent->na
 
 unsigned PeFile::Resource::size() const { return ALIGN_UP(current->data.size, 4u); }
 
+unsigned PeFile::Resource::rawsize() const { return current->data.size; }
+
 unsigned PeFile::Resource::offs() const { return current->data.offset; }
 
 unsigned &PeFile::Resource::newoffs() { return current->newoffset; }
@@ -2070,13 +2103,13 @@ void PeFile::processResources(Resource *res) {
     unsigned unum = 0;
     unsigned cnum = 0;
 
+    Interval clear_resources(ibuf), keep_resources(ibuf);
     while (res->next()) {
         const unsigned rtype = res->itype();
         bool do_compress = true;
         if (!opt->win32_pe.compress_resources)
             do_compress = false;
-        else if (rtype == RT_ICON) // icon
-        {
+        else if (rtype == RT_ICON) { // icon
             if (opt->win32_pe.compress_icons == 0)
                 do_compress = false;
             else if (opt->win32_pe.compress_icons == 1)
@@ -2098,6 +2131,10 @@ void PeFile::processResources(Resource *res) {
                                   opt->win32_pe.keep_resource);
 
         if (do_compress) {
+            if (!opt->exact) {
+                ICHECK(ibuf + res->offs(), res->rawsize());
+                keep_resources.add_interval(res->offs(), res->rawsize());
+            }
             csize += res->size();
             cnum++;
             continue;
@@ -2112,7 +2149,7 @@ void PeFile::processResources(Resource *res) {
         ICHECK(ibuf + res->offs(), take);
         memcpy(ores, ibuf.subref("bad resoff %#x", res->offs(), take), take);
         if (!opt->exact)
-            ibuf.fill(res->offs(), take, FILLVAL);
+            clear_resources.add_interval(res->offs(), take);
         res->newoffs() = ptr_diff_bytes(ores, oresources);
         if (rtype == RT_ICON && opt->win32_pe.compress_icons == 1)
             compress_icon = true;
@@ -2127,6 +2164,16 @@ void PeFile::processResources(Resource *res) {
         ores += res->size();
     }
     soresources = ptr_diff_bytes(ores, oresources);
+
+    if (!opt->exact) {
+        // Copy all uncompressed resources before clearing their source bytes:
+        // aligned sizes can overlap a neighbour, regardless of traversal order.
+        // Still clear alignment holes, but preserve any resource data that will
+        // be compressed in place (including data overlapping a copied resource).
+        clear_resources.flatten();
+        keep_resources.flatten();
+        clear_resources.clear(keep_resources);
+    }
 
     if (!opt->exact && !res->clear()) {
         // The area occupied by the resource directory is not continuous
@@ -2300,6 +2347,7 @@ unsigned PeFile::handleStripRelocs(upx_uint64_t ih_imagebase, upx_uint64_t defau
     return 0;
 }
 
+/*static*/
 unsigned PeFile::getRawSectionOrder(SPAN_0(const pe_section_t) sections, unsigned objs,
                                     SPAN_0(unsigned) order) {
     unsigned count = 0;
@@ -2467,7 +2515,7 @@ void PeFile::pack0(OutputFile *fo, ht &ih, ht &oh, unsigned subsystem_mask,
         pe_offset = sizeof(stub);
     } else
         handleStub(fi, fo, pe_offset);
-    unsigned overlaystart = readSections(objs, ih.imagesize, ih.filealign, ih.datasize);
+    const unsigned overlaystart = readSections(objs, ih.imagesize, ih.filealign, ih.datasize);
     unsigned overlay = file_size_u - stripDebug(overlaystart);
     if (overlay >= file_size_u)
         overlay = 0;
@@ -2550,10 +2598,15 @@ void PeFile::pack0(OutputFile *fo, ht &ih, ht &oh, unsigned subsystem_mask,
     ph.u_len = newvsize + soimport + sorelocs;
 
     // some extra_info data for uncompression support
+    // p1 is a raw pointer, so reserve all of the extra_info written below.
+    // newvsize comes from the last section and is not bounded by imagesize.
+    const unsigned sizeof_xi = sizeof_ih + mem_size(sizeof(*isection), ih.objects) +
+                               (soimport ? 8 : 0) + (sorelocs ? 5 : 0) + (soresources ? 2 : 0) +
+                               (opt->exact ? exact_gap_size + sizeof(PeExactTrailer) : 0) + 4;
     unsigned s = 0;
-    byte *const p1 = ibuf.subref("bad ph.u_len %#x", ph.u_len, sizeof_ih);
+    byte *const p1 = ibuf.subref("bad ph.u_len %#x", ph.u_len, sizeof_xi);
     if (opt->exact) {
-        s = sizeof_ih + objs * sizeof(*isection);
+        s = sizeof_ih + mem_size(sizeof(*isection), objs);
         fi->seek(pe_offset, SEEK_SET);
         fi->readx(ibuf.subref("bad original PE header", ph.u_len, s), s);
     } else {
@@ -3220,7 +3273,7 @@ void PeFile::unpack0(OutputFile *fo, const ht &ih, ht &oh, ord_mask_t ord_mask, 
     memcpy(&oh, extra_info, take);
     extra_info += take;
     skip += take;
-    unsigned objs = oh.objects;
+    const unsigned objs = oh.objects;
 
     if ((int) objs <= 0 || (iobjs > 2 && isection[2].size == 0))
         throwCantUnpack("unexpected value in the PE header");
@@ -3320,9 +3373,11 @@ void PeFile::unpack0(OutputFile *fo, const ht &ih, ht &oh, ord_mask_t ord_mask, 
         if (!exact) {
             fo->write(ibuf, osection[ic].rawdataptr - fo->getBytesWritten());
             for (ic = 0; ic < objs; ic++)
-                if (osection[ic].rawdataptr)
-                    fo->write(obuf + (osection[ic].vaddr - rvamin),
-                              ALIGN_UP(osection[ic].size, oh.filealign));
+                if (osection[ic].rawdataptr) {
+                    const unsigned seclen = ALIGN_UP(osection[ic].size, oh.filealign);
+                    fo->write(obuf.subref("bad section %#x", osection[ic].vaddr - rvamin, seclen),
+                              seclen);
+                }
         } else {
             Array(unsigned, raw_order, objs);
             const unsigned raw_count = getRawSectionOrder(osection, objs, raw_order);

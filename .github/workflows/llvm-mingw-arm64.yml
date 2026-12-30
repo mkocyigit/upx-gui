@@ -53,11 +53,16 @@ jobs:
             llvm_version: 22.1.8
             use_arm64ec: true
             url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-aarch64.zip'
-          - name: llvm-mingw-20261020-ucrt
-            llvm_version: 23.1.4
+          - name: llvm-mingw-20261117-ucrt
+            llvm_version: 23.1.6
             use_arm64ec: true
             use_arm64x: true
-            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-ucrt-aarch64.zip'
+            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-aarch64.zip'
+          - name: llvm-mingw-nightly-ucrt
+            llvm_version: 24.0.0
+            use_arm64ec: true
+            use_arm64x: true
+            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/nightly/llvm-mingw-nightly-ucrt-aarch64.zip'
 
     env:
       CMAKE_SYSTEM_NAME: Windows
@@ -108,6 +113,7 @@ jobs:
       - run: ls -laF "$HOME" "$GITHUB_WORKSPACE" || true
       - run: set -x; cat "$HOME/.gitconfig" || true
       - run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && ls -laF
+      - run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD"; set -x; cat versions.txt || true
       # run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && tree -sF -d --du
       # run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && tree -sF    --du
 
@@ -159,6 +165,7 @@ jobs:
           N=$(echo "upx-${GITHUB_REF_NAME}-${GITHUB_SHA:0:7}-weekly-ci-${{ matrix.name }}-${{ matrix.llvm_version }}" | sed 's/[^0-9a-zA-Z_.+-]/-/g')
           mkdir -p "tmp/artifact/$N"
           for f in build/*/*/*/upx.exe; do
+            break
             d="${f%/*}" # dirname
             DESTDIR="$PWD/tmp/artifact/$N/InstallWithCMake/InstallWithDestdir/$d"         cmake --install $d
             DESTDIR="$PWD/tmp/artifact/$N/InstallWithCMake/InstallWithDestdir/$d"         cmake --install $d --prefix /temp/local/upx

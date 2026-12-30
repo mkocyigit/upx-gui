@@ -76,16 +76,21 @@ jobs:
             llvm_version: 22.1.8
             use_arm64ec: true
             url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64.tar.xz'
-          - name: llvm-mingw-20261020-msvcrt
-            llvm_version: 23.1.4
+          - name: llvm-mingw-20261117-msvcrt
+            llvm_version: 23.1.6
             use_arm64ec: true
             use_arm64x: true
-            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-msvcrt-ubuntu-22.04-x86_64.tar.xz'
-          - name: llvm-mingw-20261020-ucrt
-            llvm_version: 23.1.4
+            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-msvcrt-ubuntu-22.04-x86_64.tar.xz'
+          - name: llvm-mingw-20261117-ucrt
+            llvm_version: 23.1.6
             use_arm64ec: true
             use_arm64x: true
-            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz'
+            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64.tar.xz'
+          - name: llvm-mingw-nightly-ucrt
+            llvm_version: 24.0.0
+            use_arm64ec: true
+            use_arm64x: true
+            url: 'https://github.com/mstorsjo/llvm-mingw/releases/download/nightly/llvm-mingw-nightly-ucrt-ubuntu-22.04-x86_64.tar.xz'
 
     env:
       container: 'ubuntu:26.04'
@@ -132,6 +137,7 @@ jobs:
       - run: ls -laF "$HOME" "$GITHUB_WORKSPACE" || true
       - run: set -x; cat "$HOME/.gitconfig" || true
       - run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && ls -laF
+      - run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD"; set -x; cat versions.txt || true
       - run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && tree -sF -d --du
       # run: cd ~/.local/bin/llvm-mingw*/. && echo "$PWD" && tree -sF    --du
 
