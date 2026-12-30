@@ -75,7 +75,7 @@ enum {
     ID_BTN_ADDFILE = 1001, ID_BTN_ADDDIR, ID_BTN_DEL, ID_BTN_CLEAR,
     ID_BTN_PACK, ID_BTN_UNPACK, ID_BTN_TEST, ID_BTN_INFO, ID_BTN_CANCEL,
     ID_BTN_OUTDIR, ID_BTN_THEME, ID_BTN_LANG, ID_LIST, ID_LOG, ID_PROG, ID_SEG,
-    ID_CHK_BEST = 1100, ID_CHK_LZMA, ID_CHK_BRUTE, ID_CHK_FORCE,
+    ID_CHK_BEST = 1100, ID_CHK_LZMA, ID_CHK_ZSTD, ID_CHK_BRUTE, ID_CHK_FORCE,
     ID_CHK_BACKUP, ID_CHK_OUT, ID_CHK_OVERLAY
 };
 #define APPM_ITEM   (WM_APP + 1)   // wParam = index
@@ -100,7 +100,7 @@ enum JobMode { JOB_PACK = 0, JOB_UNPACK, JOB_TEST, JOB_INFO };
 
 struct Options {
     int  level = 9;
-    bool best = false, lzma = false, brute = false, force = false;
+    bool best = false, lzma = false, zstd = false, brute = false, force = false;
     bool backup = false, useOutDir = false, overlayCopy = true;
     std::wstring outDir;
 };
@@ -436,7 +436,11 @@ static std::wstring ExtractUpx() {
             GetTempPathW(MAX_PATH, tmp);
             std::wstring dir = std::wstring(tmp) + L"UpxGui";
             CreateDirectoryW(dir.c_str(), NULL);
-            std::wstring dst = dir + Fmt(L"\\upx_%lu.exe", (unsigned long) sz);
+            // ad icerige bagli: ayni boyuttaki eski surum yanlislikla kullanilmasin
+            unsigned long long hash = 14695981039346656037ULL;   // FNV-1a
+            for (DWORD i = 0; i < sz; i++)
+                hash = (hash ^ ((const BYTE *) p)[i]) * 1099511628211ULL;
+            std::wstring dst = dir + Fmt(L"\\upx_%016llx.exe", hash);
             if (FileSizeOf(dst) != sz) {
                 HANDLE f = CreateFileW(dst.c_str(), GENERIC_WRITE, 0, NULL,
                                        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -532,8 +536,10 @@ static std::wstring LastMeaningfulLine(const std::wstring &s) {
     for (int i = (int) lines.size() - 1; i >= 0; i--) {
         std::wstring t = Trim(lines[i]);
         if (t.empty()) continue;
+        if (t.find(L"unstable beta version") != std::wstring::npos) continue;
         if (t.find(L"Packed 1 file") != std::wstring::npos) continue;
         if (t.find(L"Unpacked 1 file") != std::wstring::npos) continue;
+        if (t.find(L"ed 0 files") != std::wstring::npos) continue;
         if (t.find(L"Tested 1 file") != std::wstring::npos) continue;
         return t;
     }
@@ -559,7 +565,8 @@ static std::wstring BuildArgs(int mode, const Options &o, const FileItem &it,
         if (o.brute)      a += L" --ultra-brute";
         else if (o.best)  a += L" --best";
         else              a += Fmt(L" -%d", o.level);
-        if (o.lzma)   a += L" --lzma";
+        if (o.lzma)      a += L" --lzma";
+        else if (o.zstd) a += L" --zstd";
     }
     if (mode == JOB_UNPACK) a += L" -d";
     if (mode == JOB_TEST)   a += L" -t";
@@ -643,6 +650,8 @@ static DWORD WINAPI WorkerProc(LPVOID param) {
                 note = Fmt(TR(L"%%%.1f  (%s kazanç)", L"%%%.1f  (%s saved)"), pct, HumanSize(before > after ? before - after : 0).c_str());
                 LogLine(Fmt(TR(L"[TAMAM] %s  %s -> %s  (%%%.1f)", L"[DONE] %s  %s -> %s  (%%%.1f)"), it.name.c_str(),
                             HumanSize(before).c_str(), HumanSize(after).c_str(), pct));
+                if (out.find(L"--zstd is not supported") != std::wstring::npos)
+                    LogLine(TR(L"        zstd bu biçimde desteklenmiyor, NRV kullanıldı.", L"        zstd is not supported for this format, NRV was used."));
             } else {
                 std::wstring msg = LastMeaningfulLine(out);
                 if (msg.find(L"AlreadyPacked") != std::wstring::npos ||
@@ -879,14 +888,14 @@ static void DarkTitleBar(HWND h);
 
 static bool LoadThemeSetting() {
     DWORD v = 0, sz = sizeof(v);
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\UpxPacker", L"LightTheme",
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\UpxPacker", L"LightTheme",
                      RRF_RT_REG_DWORD, NULL, &v, &sz) == ERROR_SUCCESS) return v != 0;
     return false;
 }
 
 static void SaveThemeSetting(bool light) {
     HKEY k;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\UpxPacker", 0, NULL, 0,
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\UpxPacker", 0, NULL, 0,
                         KEY_SET_VALUE, NULL, &k, NULL) == ERROR_SUCCESS) {
         DWORD v = light ? 1 : 0;
         RegSetValueExW(k, L"LightTheme", 0, REG_DWORD, (const BYTE *) &v, sizeof(v));
@@ -1002,10 +1011,10 @@ static void LayoutAll(HWND hwnd) {
     MoveW(g_hSeg, px, py, pw, S(34));
     py += S(34) + S(18);
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 7; i++) {
         MoveW(g_chk[i], px, py, pw, S(24));
         py += S(28);
-        if (i == 4) py += S(6);        // "Cikti klasoru" oncesi bosluk
+        if (i == 5) py += S(6);        // "Cikti klasoru" oncesi bosluk
     }
     MoveW(g_btnOutDir, px, py, pw, S(28));
 
@@ -1206,7 +1215,7 @@ static void SetBusy(bool busy) {
     SetBtnEnabled(g_btnTest,    !busy);
     SetBtnEnabled(g_btnInfo,    !busy);
     SetBtnEnabled(g_btnOutDir,  !busy);
-    for (int i = 0; i < 6; i++) SetBtnEnabled(g_chk[i], !busy);
+    for (int i = 0; i < 7; i++) SetBtnEnabled(g_chk[i], !busy);
     SetBtnEnabled(g_btnCancel, busy);
     EnableWindow(g_hSeg, !busy);
 }
@@ -1230,10 +1239,11 @@ static void StartJob(int mode) {
     o.level  = g_segSel;
     o.best   = IsChecked(g_chk[0]);
     o.lzma   = IsChecked(g_chk[1]);
-    o.brute  = IsChecked(g_chk[2]);
-    o.force  = IsChecked(g_chk[3]);
-    o.backup = IsChecked(g_chk[4]);
-    o.useOutDir = IsChecked(g_chk[5]);
+    o.zstd   = IsChecked(g_chk[2]);
+    o.brute  = IsChecked(g_chk[3]);
+    o.force  = IsChecked(g_chk[4]);
+    o.backup = IsChecked(g_chk[5]);
+    o.useOutDir = IsChecked(g_chk[6]);
     o.outDir = g_opt.outDir;
     if (o.useOutDir && o.outDir.empty()) {
         MessageBoxW(g_hMain, TR(L"Çıktı klasörü seçilmedi.", L"No output folder selected."), L"UPX Packer", MB_ICONWARNING);
@@ -1339,14 +1349,15 @@ static void ApplyLanguage(HWND hwnd) {
     SetWindowTextW(g_btnAddDir,  TR(L"Klasör Ekle", L"Add Folder"));
     SetWindowTextW(g_btnDel,     TR(L"Kaldır", L"Remove"));
     SetWindowTextW(g_btnClear,   TR(L"Temizle", L"Clear"));
-    const wchar_t *chk[6][2] = {
+    const wchar_t *chk[7][2] = {
         {L"En iyi sıkıştırma (--best)", L"Best compression (--best)"},
         {L"LZMA algoritması (--lzma)",  L"LZMA algorithm (--lzma)"},
+        {L"Zstandard (--zstd, 64 bit)", L"Zstandard (--zstd, 64-bit)"},
         {L"Ultra brute (çok yavaş)",    L"Ultra brute (very slow)"},
         {L"Zorla sıkıştır (--force)",   L"Force compression (--force)"},
         {L"Yedek oluştur (.bak)",       L"Create backup (.bak)"},
         {L"Çıktı klasörüne yaz",        L"Write to output folder"}};
-    for (int i = 0; i < 6; i++) SetWindowTextW(g_chk[i], chk[i][g_en ? 1 : 0]);
+    for (int i = 0; i < 7; i++) SetWindowTextW(g_chk[i], chk[i][g_en ? 1 : 0]);
     SetWindowTextW(g_btnOutDir, TR(L"Klasör seç...", L"Choose folder..."));
     SetWindowTextW(g_btnPack,   TR(L"SIKIŞTIR", L"COMPRESS"));
     SetWindowTextW(g_btnUnpack, TR(L"Aç", L"Unpack"));
@@ -1409,15 +1420,16 @@ static void CreateUi(HWND hwnd) {
     g_btnDel     = MakeButton(hwnd, ID_BTN_DEL,     TR(L"Kaldır", L"Remove"),     BK_GHOST);
     g_btnClear   = MakeButton(hwnd, ID_BTN_CLEAR,   TR(L"Temizle", L"Clear"),    BK_GHOST);
 
-    const wchar_t *chkText[6] = {
+    const wchar_t *chkText[7] = {
         TR(L"En iyi sıkıştırma (--best)", L"Best compression (--best)"),
         TR(L"LZMA algoritması (--lzma)", L"LZMA algorithm (--lzma)"),
+        TR(L"Zstandard (--zstd, 64 bit)", L"Zstandard (--zstd, 64-bit)"),
         TR(L"Ultra brute (çok yavaş)", L"Ultra brute (very slow)"),
         TR(L"Zorla sıkıştır (--force)", L"Force compression (--force)"),
         TR(L"Yedek oluştur (.bak)", L"Create backup (.bak)"),
         TR(L"Çıktı klasörüne yaz", L"Write to output folder")
     };
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 7; i++)
         g_chk[i] = MakeButton(hwnd, ID_CHK_BEST + i, chkText[i], BK_CHECK);
 
     g_btnTheme = MakeButton(hwnd, ID_BTN_THEME, g_light ? TR(L"Koyu tema", L"Dark theme") : TR(L"Beyaz tema", L"Light theme"), BK_GHOST);
@@ -1519,14 +1531,16 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_COMMAND: {
         int id = LOWORD(wp);
-        if (id >= ID_CHK_BEST && id <= ID_CHK_BEST + 5) {
+        if (id >= ID_CHK_BEST && id <= ID_CHK_OUT) {
             HWND h = (HWND) lp;
             if (!h) h = GetDlgItem(hwnd, id);
             SetChecked(h, !IsChecked(h));
-            if (id == ID_CHK_BEST && IsChecked(h))  SetChecked(g_chk[2], false);
+            if (id == ID_CHK_BEST && IsChecked(h))  SetChecked(g_chk[3], false);
             if (id == ID_CHK_BRUTE && IsChecked(h)) SetChecked(g_chk[0], false);
+            if (id == ID_CHK_LZMA && IsChecked(h))  SetChecked(g_chk[2], false);
+            if (id == ID_CHK_ZSTD && IsChecked(h))  SetChecked(g_chk[1], false);
             if (id == ID_CHK_OUT) {
-                bool on = IsChecked(g_chk[5]);
+                bool on = IsChecked(g_chk[6]);
                 SetBtnEnabled(g_btnOutDir, on);
                 if (on && g_opt.outDir.empty()) {
                     std::wstring d;
@@ -1535,7 +1549,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         SetWindowTextW(g_btnOutDir, d.c_str());
                         InvalidateRect(g_btnOutDir, NULL, FALSE);
                     } else {
-                        SetChecked(g_chk[5], false);
+                        SetChecked(g_chk[6], false);
                         SetBtnEnabled(g_btnOutDir, false);
                     }
                 }

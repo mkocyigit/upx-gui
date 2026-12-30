@@ -1,8 +1,8 @@
 # UPX Packer GUI
 
-UPX 5.3.1 için Windows grafik arayüzü. Saf Win32 API ile C++ olarak yazıldı,
+[UPX](https://github.com/upx/upx) için Windows grafik arayüzü. Saf Win32 API ile C++ olarak yazıldı,
 harici kütüphane yok. Derleme sonucu **tek bir exe** dosyasıdır (`UpxPacker.exe`,
-~835 KB) — `upx.exe` kaynak olarak içine gömülüdür, çalışırken `%TEMP%\UpxGui`
+~1 MB) — `upx.exe` kaynak olarak içine gömülüdür, çalışırken `%TEMP%\UpxGui`
 altına açılır.
 
 ## Kullanım
@@ -19,7 +19,7 @@ altına açılır.
 - Listede `Delete` seçilenleri siler, çift tıklama dosyayı Gezgin'de gösterir.
 - **English / Türkçe:** arayüz dili sistem diline göre seçilir, sağ üstteki düğmeyle değiştirilir.
 - **Beyaz tema / Koyu tema:** sağ üstteki düğme temayı değiştirir; seçim hatırlanır
-  (`HKCUSoftwarePXPACKER`). PENCERE EKRANıN ORTASıNDA AçıLıR.
+  (`HKCU\Software\UpxPacker`). Pencere ekranın ortasında açılır.
 
 ### Ayarlar
 
@@ -28,6 +28,7 @@ altına açılır.
 | Seviye 1–9 | `-1` … `-9` | 9 en iyi (varsayılan) |
 | En iyi sıkıştırma | `--best` | seviyeden daha iyi, daha yavaş |
 | LZMA algoritması | `--lzma` | ~%5–10 daha küçük, yavaş |
+| Zstandard | `--zstd` | LZMA'dan çok daha hızlı açılır, dosya genelde biraz daha büyük olur; yalnızca 64 bit EXE/DLL |
 | Ultra brute | `--ultra-brute` | en küçük, çok yavaş |
 | Zorla sıkıştır | `--force` | CFG/overlay uyarılarını yok sayar |
 | Yedek oluştur | `-k` | orijinali `.bak` olarak saklar |
@@ -38,6 +39,12 @@ altına açılır.
 > Windows sistem dosyaları (GUARD_CF korumalı) `--force` olmadan sıkıştırılamaz;
 > imzalı dosyalarda sıkıştırma imzayı geçersiz kılar.
 
+> **zstd hakkında:** `--zstd` henüz kararlı bir UPX sürümünde yok. Bu yüzden programın içinde
+> UPX geliştirme dalının 29 Aralık 2026 tarihli hali (`aaf3ecc5`, 5.3.1 + yayımlanmamış 5.9.0) bulunur.
+> UPX bu tür derlemeleri "kararsız beta, yalnızca test için" diye niteler; orijinal dosyalarınızın yedeğini saklayın.
+> LZMA ile zstd birlikte seçilemez. 32 bit EXE gibi desteklenmeyen biçimlerde UPX, NRV kullanır ve
+> günlüğe not düşülür. zstd ile sıkıştırılan dosyalar UPX 5.3.1 ve öncesiyle açılamaz.
+
 ## Derleme
 
 Visual Studio 2022+ (C++ masaüstü iş yükü) gerekir.
@@ -47,17 +54,14 @@ gui\build_upx.bat     :: UPX'i kaynaktan derler -> build\ninja-rel\upx.exe
 gui\build.bat         :: GUI'yi derler          -> gui\UpxPacker.exe
 ```
 
-`build_upx.bat` ilk kez çalıştırılmadan önce `vendor\` alt modüllerinin dolu
-olması gerekir:
+İlk derlemeden önce alt modülleri indirin:
 
 ```bat
-cd vendor
-git clone --depth 1 -b upx-vendor https://github.com/upx/upx-vendor-ucl.git ucl
-:: bzip2, doctest, lzma-sdk, valgrind, zlib, zstd için de aynısı
+git submodule update --init
 ```
 
 `build.bat` sırasıyla: ikonu üretir (`make_icon.ps1`), `upx.exe`yi kopyalayıp
-kendisiyle sıkıştırır (2.7 MB → 0.55 MB), kaynakları derler (`rc`), ardından
+kendisiyle sıkıştırır (yaklaşık 3 MB → 0,7 MB), kaynakları derler (`rc`), ardından
 `cl /MT` ile statik bağlar — sonuçta VC++ runtime bağımlılığı yoktur.
 
 ## Dosyalar

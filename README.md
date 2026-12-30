@@ -5,14 +5,32 @@ no external libraries, single self-contained exe (`upx.exe` is embedded as a res
 
 > This is an unofficial fork of UPX that adds a graphical front-end in [`gui/`](gui/).
 > It is **not** affiliated with or endorsed by the UPX authors. The UPX sources in this
-> repository are unmodified upstream **UPX v5.3.1**.
+> repository are an unmodified snapshot of the upstream **UPX development branch**
+> ([`aaf3ecc5`](https://github.com/upx/upx/commit/aaf3ecc5), 29 Dec 2026: v5.3.1 plus the unreleased 5.9.0 work),
+> because `--zstd` is not in a stable UPX release yet.
+> UPX itself labels such builds "unstable beta, use for testing only": keep a copy of your original files.
+
+**Download:** [latest release](https://github.com/mkocyigit/upx-gui/releases) — one file, `UpxPacker.exe`, no installation (64-bit Windows).
 
 Türkçe açıklama ve kullanım: [gui/OKUBENI.md](gui/OKUBENI.md)
 
 ## Features
 - Drag & drop files/folders, batch compress / decompress (`-d`) / test (`-t`) / info (`-l`)
-- Compression level 1–9, `--best`, `--lzma`, `--ultra-brute`, `--force`, backup (`-k`), output folder (`-o`)
+- Compression level 1–9, `--best`, `--lzma`, `--zstd`, `--ultra-brute`, `--force`, backup (`-k`), output folder (`-o`)
 - English / Turkish UI (auto-detected, switchable), dark / light theme toggle (remembered), window opens centered, owner-drawn UI, PerMonitorV2 DPI aware, cancellable background jobs
+
+### Zstandard (`--zstd`)
+Decompresses much faster than LZMA and usually compresses better than the default NRV;
+LZMA files are usually smaller. It works for 64-bit Windows EXE/DLL files (and amd64/arm64
+Linux ELF files). For other formats, such as 32-bit EXEs, UPX falls back to NRV and the log says so.
+Files packed with `--zstd` cannot be unpacked by UPX 5.3.1 or older.
+
+## Changes
+**1.1.0**
+- New Zstandard (`--zstd`) option
+- Embedded UPX updated from 5.3.0 to the development snapshot above, including all 5.3.1 fixes
+- The theme setting is now stored under `HKCU\Software\UpxPacker` with the language setting (an earlier theme choice is reset once)
+- An older extracted `upx.exe` of the same size is no longer reused after an update
 
 ## Build (Visual Studio 2022+)
 ```bat
