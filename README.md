@@ -5,7 +5,7 @@ no external libraries, single self-contained exe (`upx.exe` is embedded as a res
 
 > This is an unofficial fork of UPX that adds a graphical front-end in [`gui/`](gui/).
 > It is **not** affiliated with or endorsed by the UPX authors. The UPX sources in this
-> repository are unmodified upstream **UPX v5.3.0**.
+> repository are unmodified upstream **UPX v5.3.1**.
 
 Türkçe açıklama ve kullanım: [gui/OKUBENI.md](gui/OKUBENI.md)
 

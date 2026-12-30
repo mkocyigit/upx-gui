@@ -24,7 +24,7 @@ BEGIN
             VALUE "OriginalFilename","UpxPacker.exe"
             VALUE "ProductName",     "UPX Packer GUI"
             VALUE "ProductVersion",  "1.0.0.0"
-            VALUE "Comments",        "UPX 5.3.0 icin coklu dosya grafik arayuzu"
+            VALUE "Comments",        "UPX 5.3.1 icin coklu dosya grafik arayuzu"
         END
     END
     BLOCK "VarFileInfo"

@@ -1,6 +1,6 @@
 # UPX Packer GUI
 
-UPX 5.3.0 için Windows grafik arayüzü. Saf Win32 API ile C++ olarak yazıldı,
+UPX 5.3.1 için Windows grafik arayüzü. Saf Win32 API ile C++ olarak yazıldı,
 harici kütüphane yok. Derleme sonucu **tek bir exe** dosyasıdır (`UpxPacker.exe`,
 ~835 KB) — `upx.exe` kaynak olarak içine gömülüdür, çalışırken `%TEMP%\UpxGui`
 altına açılır.
