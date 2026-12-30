@@ -10,7 +10,7 @@ no external libraries, single self-contained exe (`upx.exe` is embedded as a res
 > because `--zstd` and `--misa77` are not in a stable UPX release yet.
 > UPX itself labels such builds "unstable beta, use for testing only": keep a copy of your original files.
 
-**Download:** [latest release](https://github.com/mkocyigit/upx-gui/releases) — one file, `UpxPacker.exe`, no installation (64-bit Windows 10 or later).
+**Download:** [UpxPacker.exe (v1.3.0)](https://github.com/mkocyigit/upx-gui/releases/download/gui-v1.3.0/UpxPacker.exe) — one file, no installation (64-bit Windows 10 or later). See [all releases](https://github.com/mkocyigit/upx-gui/releases).
 
 Türkçe açıklama ve kullanım: [gui/OKUBENI.md](gui/OKUBENI.md)
 
