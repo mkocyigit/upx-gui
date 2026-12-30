@@ -32,8 +32,8 @@ When **Rename sections** is on, after each file is packed the GUI rewrites the P
 names in place: one text field per section (`UPX0`, `UPX1`, `UPX2`/`.rsrc`). Leave a field empty
 to keep that section's original name; each name is up to 8 characters (A–Z, 0–9, `.`, `_`).
 The file still runs, but if you rename the first section away from `UPX...`, UPX no longer
-recognises it, so **Unpack** and **Test** stop working on that file. Leaving the first two
-(`UPX0`/`UPX1`) unchanged keeps the file unpackable.
+recognises it, so **Unpack** (`upx -d`) and **Test** (`upx -t`) stop working on that file.
+Leaving the first two (`UPX0`/`UPX1`) unchanged keeps the file unpackable.
 
 ## Changes
 **1.3.0**
