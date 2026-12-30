@@ -55,8 +55,8 @@ altına açılır.
 yerinde yeniden yazılır: her bölüm için bir metin kutusu vardır (`UPX0`, `UPX1`, `UPX2`/`.rsrc`).
 Bir kutuyu boş bırakırsanız o bölümün özgün adı korunur; her ad en çok 8 karakterdir
 (A–Z, 0–9, `.`, `_`). Dosya yine çalışır; ancak **ilk bölümün** adını `UPX...` dışında bir şeye
-çevirirseniz UPX dosyayı tanıyamaz ve o dosyada **Aç** ile **Test** çalışmaz. İlk iki bölümü
-(`UPX0`/`UPX1`) değiştirmezseniz dosya açılabilir kalır.
+çevirirseniz UPX dosyayı tanıyamaz ve o dosyada **Aç** (`upx -d`) ile **Test** (`upx -t`)
+çalışmaz. İlk iki bölümü (`UPX0`/`UPX1`) değiştirmezseniz dosya açılabilir kalır.
 
 ## Derleme
 
